@@ -6,6 +6,7 @@ import { has, projectAccess, requirePerm, requireProjectPerm, visibleProjectsCla
 import { HttpError, clampInt, clientIp, newId, nowIso } from '../lib/util';
 import { body, dateStr, optText, z } from '../lib/validate';
 import { expectedProgress } from './dashboard';
+import { serveObject } from '../lib/files';
 
 export const projectRoutes = new Hono<AppEnv>();
 
@@ -584,4 +585,31 @@ projectRoutes.get('/:id/activity', async (c) => {
     .bind(id, limit)
     .all();
   return c.json({ items: rows.results });
+});
+
+// --------------------------------------------------------------- Cover photo
+
+projectRoutes.put('/:id/cover', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const access = await projectAccess(c.env.DB, user, id);
+  requireProjectPerm(access, 'projects.edit');
+  const { fileId } = await body(c, z.object({ fileId: z.string().max(64).nullable() }));
+  if (fileId) {
+    const f = await c.env.DB.prepare("SELECT uploaded_by, status, project_id FROM files WHERE id = ? AND purpose = 'cover'").bind(fileId).first<{ uploaded_by: string; status: string; project_id: string | null }>();
+    if (!f || f.status !== 'ready' || f.uploaded_by !== user.id || f.project_id !== id) throw new HttpError(400, 'Upload the photo first.');
+  }
+  await c.env.DB.prepare('UPDATE projects SET cover_photo_key = ?, updated_at = ? WHERE id = ?').bind(fileId, nowIso(), id).run();
+  return c.json({ ok: true });
+});
+
+projectRoutes.get('/:id/cover', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  await projectAccess(c.env.DB, user, id);
+  const f = await c.env.DB.prepare('SELECT f.storage_key, f.thumb_key, f.content_type FROM projects p JOIN files f ON f.id = p.cover_photo_key WHERE p.id = ?')
+    .bind(id)
+    .first<{ storage_key: string; thumb_key: string | null; content_type: string }>();
+  if (!f) throw new HttpError(404, 'No cover photo.');
+  return serveObject(c.env, f.storage_key, c.req.raw, { filename: 'cover', contentType: f.content_type, disposition: 'inline', cacheSeconds: 3600 });
 });

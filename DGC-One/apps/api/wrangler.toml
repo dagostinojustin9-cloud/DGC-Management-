@@ -38,3 +38,7 @@ SESSION_IDLE_MINUTES = "720"
 SESSION_ABSOLUTE_HOURS = "168"
 # Comma-separated list of allowed origins for state-changing requests (CSRF check).
 ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:8787"
+
+# Daily background jobs (UTC): expiration reminders.
+[triggers]
+crons = ["17 11 * * *"]

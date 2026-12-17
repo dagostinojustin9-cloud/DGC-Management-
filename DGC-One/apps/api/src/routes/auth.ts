@@ -31,7 +31,7 @@ export function serializeUser(u: AuthUser, extra: Record<string, unknown> = {}) 
     department: u.department,
     role: { id: u.roleId, key: u.roleKey, name: u.roleName },
     permissions: [...u.permissions].sort(),
-    photoUrl: u.photoKey ? `/api/files/avatar/${u.id}` : null,
+    photoUrl: u.photoKey ? `/api/employees/${u.id}/photo` : null,
     mfaEnabled: u.mfaEnabled,
     isSubcontractor: u.isSubcontractor,
     ...extra,

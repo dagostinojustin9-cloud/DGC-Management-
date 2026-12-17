@@ -7,6 +7,8 @@ import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboard';
 import { notificationRoutes } from './routes/notifications';
 import { registerModuleRoutes } from './routes/modules';
+import { signedFileRoutes } from './routes/files';
+import { runScheduledJobs } from './jobs';
 
 export { CollabRoom } from './collab';
 
@@ -18,6 +20,8 @@ app.use('/api/*', csrf);
 app.get('/api/health', (c) => c.json({ ok: true, app: c.env.APP_NAME, time: new Date().toISOString() }));
 
 app.route('/api/auth', authRoutes);
+// Short-lived signed downloads and integration callbacks authenticate themselves.
+app.route('/api/files/s', signedFileRoutes);
 
 // Everything else under /api requires a signed-in user.
 const api = new Hono<AppEnv>();
@@ -43,4 +47,8 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
+  // Daily reminders (certification/document expirations, etc.). See wrangler.toml [triggers].
+  scheduled: async (_event, env, ctx) => {
+    ctx.waitUntil(runScheduledJobs(env));
+  },
 } satisfies ExportedHandler<Env>;

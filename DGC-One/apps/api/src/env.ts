@@ -17,6 +17,9 @@ export interface Env {
   ENTRA_CLIENT_ID?: string;
   ENTRA_CLIENT_SECRET?: string;
   AI_PROVIDER_API_KEY?: string;
+  /** Optional external malware scanner (see docs/SECURITY.md). */
+  MALWARE_SCAN_WEBHOOK?: string;
+  MALWARE_SCAN_SECRET?: string;
 }
 
 export interface AuthUser {

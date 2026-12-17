@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requirePerm, visibleProjectsClause } from '../lib/authz';
 import { isoDate } from '../lib/util';
+import { pendingDocumentApprovals } from './documents';
 
 export const dashboardRoutes = new Hono<AppEnv>();
 
@@ -101,6 +102,10 @@ dashboardRoutes.get('/', async (c) => {
 
   // Pending approvals that this user can act on. Modules add to this list as they are built.
   const approvals: { kind: string; label: string; count: number; link: string }[] = [];
+  if (user.permissions.has('documents.view')) {
+    const n = await pendingDocumentApprovals(db, user);
+    if (n) approvals.push({ kind: 'documents', label: 'Documents awaiting approval', count: n, link: '/documents?status=pending_approval' });
+  }
 
   return c.json({
     sections,
