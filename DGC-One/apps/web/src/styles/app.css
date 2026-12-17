@@ -436,3 +436,26 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
   .viewer-sheets { position: absolute; left: 44px; top: 44px; bottom: 0; z-index: 6; box-shadow: var(--shadow-pop); }
 }
 @media print { .viewer-tools, .viewer-top, .viewer-panel { display: none; } }
+
+/* ---------- Toolbar (index pages) ---------- */
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Drone 3D viewer ---------- */
+.drone-stage { background: #d5dae0; }
+[data-theme='dark'] .drone-stage { background: #23262b; }
+.drone-canvas { position: absolute; inset: 0; }
+.drone-pins { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.drone-pin { position: absolute; left: 0; top: 0; pointer-events: auto; background: none; border: 0; padding: 0; cursor: pointer; will-change: transform; }
+.drone-pin-head { position: absolute; left: -12px; top: -30px; width: 24px; height: 24px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--pin); color: #fff; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45); display: grid; place-items: center; font: 600 11px/1 var(--font-sans, inherit); }
+.drone-pin-head > * { transform: rotate(45deg); }
+.drone-pin.type-issue .drone-pin-head { border-radius: 3px; transform: none; left: -11px; top: -26px; width: 22px; height: 22px; }
+.drone-pin.type-issue .drone-pin-head > * { transform: none; }
+.drone-pin::after { content: ''; position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--pin); border: 1px solid #fff; }
+.drone-pin.selected .drone-pin-head { outline: 2px solid var(--brand); outline-offset: 2px; }
+.drone-pin.resolved { opacity: .55; }
+.drone-pin.private .drone-pin-head { border-style: dashed; }
+.drone-label { position: absolute; left: 6px; top: -26px; white-space: nowrap; background: rgba(20,22,25,.82); color: #fff; padding: 3px 7px; border-radius: 3px; border-left: 3px solid var(--pin); font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.drone-pin.selected .drone-label { outline: 2px solid var(--brand); }
+.drone-loading { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; color: var(--text); background: color-mix(in srgb, var(--surface) 55%, transparent); font-size: 13px; }
+.drone-readout { position: absolute; left: 10px; bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px 8px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.drone-list-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 600; }

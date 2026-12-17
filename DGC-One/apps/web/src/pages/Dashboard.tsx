@@ -38,6 +38,7 @@ interface Dashboard {
   deadlines: { id: string; name: string; due_date: string; project_id: string; project_name: string; kind: 'task' | 'milestone'; overdue: boolean }[];
   activity: { id: string; summary: string; created_at: string; project_id: string | null; actor_name: string | null }[];
   approvals: { kind: string; label: string; count: number; link: string }[];
+  droneDatasets?: { id: string; name: string; captured_on: string | null; thumb_file_id: string | null; project_id: string; project_name: string }[];
   drawingRevisions?: { id: string; revision: string; decided_at: string; sheet_id: string; number: string; title: string; project_id: string; project_name: string }[];
   drawingIssues?: { id: string; text: string | null; due_date: string | null; assignee_id: string | null; assignee_name: string | null; sheet_id: string; number: string; project_id: string; project_name: string; comment_count: number }[];
   [k: string]: unknown;
@@ -188,6 +189,28 @@ export function DashboardPage() {
               <li key={a.kind} className="link" onClick={() => nav(a.link)}>
                 <div style={{ flex: 1 }}>{a.label}</div>
                 <Badge tone="brand">{a.count}</Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    ),
+    drone_uploads: (
+      <Panel key="drone_uploads" title="Latest drone mapping" flush>
+        {!d.droneDatasets?.length ? (
+          <Empty title="No published drone maps" />
+        ) : (
+          <ul className="list">
+            {d.droneDatasets.map((x) => (
+              <li key={x.id} className="link" onClick={() => nav(`/projects/${x.project_id}/drone/${x.id}`)}>
+                {x.thumb_file_id ? (
+                  <img src={`/api/files/${x.thumb_file_id}/content`} alt="" loading="lazy" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 3, border: '1px solid var(--border)', flex: 'none' }} />
+                ) : null}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="truncate">{x.name}</div>
+                  <div className="small muted truncate">{x.project_name}</div>
+                </div>
+                <span className="small muted">{fmtDate(x.captured_on)}</span>
               </li>
             ))}
           </ul>

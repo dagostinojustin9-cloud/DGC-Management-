@@ -10,7 +10,8 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:seed:local": "tsx scripts/seed.ts > .wrangler/seed.sql && wrangler d1 execute DB --local --file .wrangler/seed.sql",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
-    "db:seed:drawings:local": "tsx scripts/demo-drawings.ts"
+    "db:seed:drawings:local": "tsx scripts/demo-drawings.ts",
+    "db:seed:drone:local": "tsx scripts/demo-model.ts"
   },
   "dependencies": {
     "@dgc/shared": "*",

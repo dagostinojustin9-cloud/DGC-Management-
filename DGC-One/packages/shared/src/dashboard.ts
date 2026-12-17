@@ -27,7 +27,7 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { key: 'daily_reports', title: 'Recent Daily Reports', permission: 'daily_reports.view', available: false, phase: 6 },
   { key: 'drawing_revisions', title: 'Recent Drawing Revisions', permission: 'drawings.view', available: true, phase: 3 },
   { key: 'drawing_comments', title: 'Unresolved Drawing Comments', permission: 'drawings.view', available: true, phase: 3 },
-  { key: 'drone_uploads', title: 'Latest Drone Mapping', permission: 'drone.view', available: false, phase: 4 },
+  { key: 'drone_uploads', title: 'Latest Drone Mapping', permission: 'drone.view', available: true, phase: 4 },
   { key: 'weather', title: 'Job-Site Weather', permission: 'weather.view', available: false, phase: 8 },
   { key: 'ai_summary', title: 'AI Project Summary', permission: 'ai.use', available: false, phase: 8 },
 ];

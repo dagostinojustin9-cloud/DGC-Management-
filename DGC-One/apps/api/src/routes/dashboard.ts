@@ -5,6 +5,7 @@ import { requirePerm, visibleProjectsClause } from '../lib/authz';
 import { isoDate } from '../lib/util';
 import { pendingDocumentApprovals } from './documents';
 import { pendingRevisionCount } from './drawings';
+import { latestDroneDatasets } from './drone';
 
 export const dashboardRoutes = new Hono<AppEnv>();
 
@@ -142,6 +143,8 @@ dashboardRoutes.get('/', async (c) => {
     drawingIssues = r.results;
   }
 
+  const droneDatasets = sections.includes('drone_uploads') ? await latestDroneDatasets(db, vis.sql, vis.binds) : [];
+
   return c.json({
     sections,
     generatedAt: new Date().toISOString(),
@@ -159,5 +162,6 @@ dashboardRoutes.get('/', async (c) => {
     approvals,
     drawingRevisions,
     drawingIssues,
+    droneDatasets,
   });
 });
