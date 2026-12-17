@@ -20,7 +20,7 @@ export const PURPOSES: FilePurpose[] = ['document', 'drawing', 'media', 'drone',
 /** Allowed file extensions per upload purpose. Anything else is rejected. */
 export const ALLOWED_EXT: Record<FilePurpose, string[]> = {
   document: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'dwg', 'dxf', 'zip', 'msg', 'eml'],
-  drawing: ['pdf'],
+  drawing: ['pdf', 'jpg', 'jpeg', 'png'], // images are generated sheet thumbnails
   media: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'mp4', 'mov', 'm4v'],
   drone: ['glb', 'gltf', 'bin', 'obj', 'mtl', 'zip', 'las', 'laz', 'tif', 'tiff', 'jpg', 'jpeg', 'png', 'json', 'b3dm', 'pnts', 'ply', 'txt', 'csv'],
   avatar: ['jpg', 'jpeg', 'png', 'webp'],

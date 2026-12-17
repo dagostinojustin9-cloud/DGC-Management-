@@ -2,16 +2,21 @@
   "name": "dgc-one",
   "private": true,
   "version": "0.1.0",
-  "description": "DGC One — construction management platform for D'Agostino General Contractors, Inc.",
-  "workspaces": ["packages/*", "apps/*"],
+  "description": "DGC One \u2014 construction management platform for D'Agostino General Contractors, Inc.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev:api": "npm --workspace @dgc/api run dev",
     "dev:web": "npm --workspace @dgc/web run dev",
     "db:migrate:local": "npm --workspace @dgc/api run db:migrate:local",
-    "db:seed:local": "npm --workspace @dgc/api run db:seed:local",
+    "db:seed:local": "npm --workspace @dgc/api run db:seed:local && npm --workspace @dgc/api run db:seed:drawings:local",
     "build": "npm --workspace @dgc/web run build",
     "typecheck": "npm --workspaces --if-present run typecheck",
     "test": "npm --workspaces --if-present run test"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

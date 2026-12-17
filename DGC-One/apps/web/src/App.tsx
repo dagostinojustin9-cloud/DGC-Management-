@@ -12,6 +12,7 @@ const AdminPage = lazy(() => import('./pages/admin/AdminPage'));
 const AccountPage = lazy(() => import('./pages/Account'));
 const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
 const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage'));
+const PendingRevisionsPage = lazy(() => import('./pages/drawings/DrawingsTab').then((m) => ({ default: m.PendingRevisionsPage })));
 const SearchPage = lazy(() => import('./pages/Search'));
 
 function NotFound() {
@@ -47,6 +48,7 @@ export function App() {
           <Route path="projects/:id/*" element={<ProjectPage />} />
           <Route path="admin/*" element={<AdminPage />} />
           <Route path="documents/*" element={<DocumentsPage />} />
+          <Route path="drawings/pending" element={<PendingRevisionsPage />} />
           <Route path="employees/*" element={<EmployeesPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route path="search" element={<SearchPage />} />

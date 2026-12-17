@@ -38,6 +38,8 @@ interface Dashboard {
   deadlines: { id: string; name: string; due_date: string; project_id: string; project_name: string; kind: 'task' | 'milestone'; overdue: boolean }[];
   activity: { id: string; summary: string; created_at: string; project_id: string | null; actor_name: string | null }[];
   approvals: { kind: string; label: string; count: number; link: string }[];
+  drawingRevisions?: { id: string; revision: string; decided_at: string; sheet_id: string; number: string; title: string; project_id: string; project_name: string }[];
+  drawingIssues?: { id: string; text: string | null; due_date: string | null; assignee_id: string | null; assignee_name: string | null; sheet_id: string; number: string; project_id: string; project_name: string; comment_count: number }[];
   [k: string]: unknown;
 }
 
@@ -186,6 +188,49 @@ export function DashboardPage() {
               <li key={a.kind} className="link" onClick={() => nav(a.link)}>
                 <div style={{ flex: 1 }}>{a.label}</div>
                 <Badge tone="brand">{a.count}</Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    ),
+    drawing_revisions: (
+      <Panel key="drawing_revisions" title="Recent drawing revisions" flush>
+        {!d.drawingRevisions?.length ? (
+          <Empty title="No recent revisions" />
+        ) : (
+          <ul className="list">
+            {d.drawingRevisions.map((r) => (
+              <li key={r.id} className="link" onClick={() => nav(`/projects/${r.project_id}/drawings/${r.sheet_id}`)}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="truncate">
+                    <strong>{r.number}</strong> {r.title} · Rev {r.revision}
+                  </div>
+                  <div className="small muted truncate">{r.project_name}</div>
+                </div>
+                <span className="small muted">{r.decided_at ? timeAgo(r.decided_at) : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    ),
+    drawing_comments: (
+      <Panel key="drawing_comments" title="Open drawing issues" flush>
+        {!d.drawingIssues?.length ? (
+          <Empty title="No open drawing issues" />
+        ) : (
+          <ul className="list">
+            {d.drawingIssues.map((i) => (
+              <li key={i.id} className="link" onClick={() => nav(`/projects/${i.project_id}/drawings/${i.sheet_id}?markup=${i.id}`)}>
+                <AlertTriangle size={16} style={{ marginTop: 2, color: 'var(--danger)', flex: 'none' }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="truncate">{i.text}</div>
+                  <div className="small muted truncate">
+                    {i.number} · {i.project_name} · {i.assignee_id === user.id ? 'Assigned to you' : i.assignee_name ?? 'Unassigned'}
+                  </div>
+                </div>
+                {i.due_date && <Badge tone={i.due_date < new Date().toISOString().slice(0, 10) ? 'danger' : undefined}>{fmtShort(i.due_date)}</Badge>}
               </li>
             ))}
           </ul>

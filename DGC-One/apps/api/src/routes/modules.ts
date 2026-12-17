@@ -5,6 +5,8 @@ import { directoryRoutes } from './directory';
 import { documentRoutes } from './documents';
 import { employeeRoutes } from './employees';
 import { fileRoutes } from './files';
+import { collabRoutes, registerRoom } from './collab';
+import { authorizeSheetRoom, drawingRoutes } from './drawings';
 
 /** Feature modules are registered here as each development phase is completed. */
 export function registerModuleRoutes(api: Hono<AppEnv>) {
@@ -13,4 +15,7 @@ export function registerModuleRoutes(api: Hono<AppEnv>) {
   api.route('/files', fileRoutes);
   api.route('/documents', documentRoutes);
   api.route('/employees', employeeRoutes);
+  api.route('/drawings', drawingRoutes);
+  registerRoom('sheet', authorizeSheetRoom);
+  api.route('/collab', collabRoutes);
 }

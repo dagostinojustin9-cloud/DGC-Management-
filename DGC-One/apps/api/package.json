@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:seed:local": "tsx scripts/seed.ts > .wrangler/seed.sql && wrangler d1 execute DB --local --file .wrangler/seed.sql",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "db:seed:drawings:local": "tsx scripts/demo-drawings.ts"
   },
   "dependencies": {
     "@dgc/shared": "*",
@@ -18,8 +19,9 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
+    "pdf-lib": "^1.17.1",
+    "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "wrangler": "^4.0.0",
-    "tsx": "^4.19.0"
+    "wrangler": "^4.0.0"
   }
 }

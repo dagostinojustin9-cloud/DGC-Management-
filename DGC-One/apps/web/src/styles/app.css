@@ -374,3 +374,65 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
   .shell { display: block; }
   .main { overflow: visible; }
 }
+
+/* ------------------------------------------------------------------ Drawings */
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.seg > a, .seg > button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text-2); background: none; border: 0; border-right: 1px solid var(--border); cursor: pointer; white-space: nowrap; }
+.seg > :last-child { border-right: 0; }
+.seg > a:hover, .seg > button:hover { background: var(--surface-2); text-decoration: none; }
+.seg > .active { background: var(--brand-tint); color: var(--brand-text); font-weight: 500; }
+.input-sm { height: 28px; padding: 2px 8px; font-size: 13px; }
+.swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; padding: 0; }
+.swatch.active { box-shadow: 0 0 0 2px var(--text); }
+
+.sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.sheet-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+.sheet-card:hover { border-color: var(--brand); text-decoration: none; }
+.sheet-thumb { aspect-ratio: 3 / 2; background: #fff; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sheet-thumb img, .sheet-thumb canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sheet-meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.sheet-meta svg { vertical-align: -2px; }
+
+.viewer { position: fixed; top: var(--header-h); left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); display: flex; flex-direction: column; }
+.viewer-top { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface); min-height: 44px; }
+.viewer-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 40vw; }
+.viewer-body { flex: 1; display: flex; min-height: 0; }
+.viewer-tools { width: 44px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-right: 1px solid var(--border); background: var(--surface-2); overflow-y: auto; }
+.viewer-tools .tool { width: 34px; height: 32px; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; flex: none; }
+.viewer-tools .tool:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.viewer-tools .tool.active { background: var(--brand); color: #fff; }
+.viewer-tools .tool:disabled { opacity: .35; cursor: not-allowed; }
+.viewer-tools .sep { width: 24px; height: 1px; background: var(--border); margin: 4px 0; flex: none; }
+.viewer-stage-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.viewer-options { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+.viewer-stage { flex: 1; position: relative; overflow: hidden; background: #8a8f96; user-select: none; -webkit-user-select: none; }
+[data-theme='dark'] .viewer-stage { background: #2b2e33; }
+.viewer-overlay { position: absolute; inset: 0; }
+.viewer-overlay .mk-private { filter: saturate(.6); }
+.viewer-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; box-shadow: var(--shadow-1); }
+.viewer-panel[hidden] { display: none; }
+.viewer-panel { width: 320px; flex: none; border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.viewer-panel-body { flex: 1; overflow-y: auto; }
+.viewer-panel .tabs .tab { background: none; border: 0; font: inherit; cursor: pointer; }
+.viewer-sheets { width: 220px; flex: none; border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; }
+.viewer-sheet { display: flex; gap: 8px; padding: 7px 10px; color: var(--text); font-size: 13px; border-left: 3px solid transparent; }
+.viewer-sheet:hover { background: var(--surface-2); text-decoration: none; }
+.viewer-sheet.active { background: var(--brand-tint); border-left-color: var(--brand); }
+.viewer-sheet strong { flex: none; min-width: 52px; }
+.presence { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
+.presence .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); margin-right: 4px; }
+.presence .dot.on { background: var(--ok); }
+.mk-dot { width: 10px; height: 10px; border-radius: 2px; flex: none; margin-top: 5px; }
+.kv { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.kv > span { display: block; }
+.swipe-handle { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--brand); cursor: ew-resize; touch-action: none; z-index: 5; }
+.swipe-handle::before { content: ''; position: absolute; inset: 0 -10px; }
+.swipe-handle span { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--brand); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 3px; white-space: nowrap; }
+.compare-legend { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; font-size: 12px; }
+.compare-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
+
+@media (max-width: 900px) {
+  .viewer-panel { position: absolute; right: 0; top: 44px; bottom: 0; width: min(340px, 90vw); z-index: 6; box-shadow: var(--shadow-pop); }
+  .viewer-sheets { position: absolute; left: 44px; top: 44px; bottom: 0; z-index: 6; box-shadow: var(--shadow-pop); }
+}
+@media print { .viewer-tools, .viewer-top, .viewer-panel { display: none; } }

@@ -11,8 +11,8 @@ subcontractors marked "(Demo)"). No company systems, devices or paid cloud resou
 | --- | --- | --- |
 | 1 | Architecture, branding, layout, authentication, MFA, permissions, dashboard, projects, schedule, administration | **Complete** |
 | 2 | Private file storage, resumable uploads, document library, approvals, employees, certifications/training, expiry reminders | **Complete** |
-| 3 | PDF drawing viewer, markups, collaboration, revisions, comparisons | In progress |
-| 4 | Drone 3D viewer, 3D annotations | Not started |
+| 3 | PDF drawing viewer, markups, collaboration, revisions, comparisons | **Complete** |
+| 4 | Drone 3D viewer, 3D annotations | In progress |
 | 5 | Drone measurements, comparisons, drawing overlays | Not started |
 | 6 | Equipment, scheduling, timesheets, daily reports, safety | Not started |
 | 7 | Messaging, notifications, subcontractors, materials, IT support | Not started |
@@ -42,17 +42,33 @@ subcontractors marked "(Demo)"). No company systems, devices or paid cloud resou
 - Employees: directory, profiles, photo upload, certifications and training with private scans. Emergency contacts are visible only to the employee and HR-level roles, and every other view of them is audited.
 - Daily scheduled job (Cron Trigger) sends certification and document expiry reminders at 30 days, 7 days and on the expiry date, never twice.
 
+### Phase 3 — Drawings
+- Drawing sets, sheets and revisions. A multi-page PDF is uploaded once; each page becomes a sheet. Sheet numbers and titles are read from the title block with PDF.js and confirmed by the uploader. Uploading an existing sheet number adds a new revision.
+- Revision approval: uploads by users without `drawings.approve_revisions` wait for approval and are hidden from view-only users until then. Approving supersedes the previous revision and can carry open markups and issues forward. Rejecting requires a reason. Uploaders and approvers are notified.
+- Viewer (PDF.js): smooth wheel, pinch and drag zoom/pan. The page is drawn as a base bitmap plus a full-resolution bitmap of the visible area, so linework stays crisp at any zoom without huge canvases (safe on iPad and phones). Byte-range loading means large sets are not downloaded whole. Sheet navigator, previous/next sheet, revision picker, keyboard shortcuts.
+- Markup tools: pen, highlighter, line, arrow, rectangle, ellipse, revision cloud, polygon, text, callout, stamps (Approved, Reviewed, Revise & Resubmit, Rejected, Void, For Information), issue pins (assignee, due date, open/resolved), photo pins, links to other sheets, length, area and count measurements. Colors and line widths, select/move/resize, delete, undo/redo.
+- Scale: set a known architectural or engineering scale, or calibrate from a known dimension. Saved per revision.
+- Collaboration: comment threads with photo attachments on every markup; notifications to the author, assignee and other commenters. Private markups (visible only to the author). Approvers can mark markups as official, which locks them. Real-time sync through a Durable Object WebSocket room (presence and live markup and comment updates); edits use optimistic concurrency, so a stale edit gets a conflict instead of overwriting.
+- Revision comparison: color overlay (black = unchanged, blue = only in the viewed revision, red = only in the compared revision) and a swipe slider.
+- Layers: show or hide markups by type or author. Export or print a sheet as a PDF with the markups drawn in as vector graphics.
+- Project issue list, a cross-project "revisions awaiting approval" page, and dashboard widgets for recent revisions and open drawing issues.
+- Sample drawings: `npm run db:seed:local` also generates a fictional 4-sheet construction set and a revision 1 package, drawn by our own script (`apps/api/scripts/demo-drawings.ts`, so there are no licensing concerns), plus sample markups, issues and comments.
+- Document previews now render PDFs with PDF.js instead of the browser's PDF plug-in.
+
 ## Testing results
-- API integration suite (`npm test` in `apps/api`, against `wrangler dev`): **27/27 passing**. The suite covers auth, lockout, MFA, CSRF, server-side permission enforcement, project visibility, uploads and magic bytes, multipart resume and Range, the document workflow and visibility, signed URLs, restricted employee fields, and scheduled reminders.
+- API integration suite (`npm test` in `apps/api`, against `wrangler dev`): **38/38 passing**. Phase 3 adds 11 tests: pending revisions hidden from view-only users, approval and rejection rules, upload permission, markups persisting across separate sessions/devices with exact geometry, private markup isolation, 409 on stale concurrent edits, author/approver edit rights and official-markup locking, input validation (bounds, style injection, unknown types, invalid assignee), carry-forward on approval, scale calibration, and WebSocket auth, origin and room-access checks. The suite covers auth, lockout, MFA, CSRF, server-side permission enforcement, project visibility, uploads and magic bytes, multipart resume and Range, the document workflow and visibility, signed URLs, restricted employee fields, and scheduled reminders.
 - Web: strict TypeScript typecheck and production build pass.
 - Browser walkthroughs with Playwright: login, dashboard (light and dark), projects, Gantt, mobile layout, administration, document library, upload, document detail, employee directory and profile.
+- Drawings (Playwright, two users at once): a rectangle and an issue drawn by one user appeared live for the other; markups were still there after a reload; a comment was posted and synced; overlay and swipe comparisons rendered; uploading a 4-page set detected all four sheet numbers and titles; the exported PDF with markups was checked by rasterizing it; the viewer works at iPhone size.
 
 ## Known issues and limitations
 - **GitHub push is blocked** (403: the Claude GitHub App has no access to the repository). All work is committed on the local branch `claude/amazing-tesla-b0ov9z`. To fix this, install the Claude GitHub App on the repository or reconnect GitHub in claude.ai settings.
 - Official DGC logo not received, so a placeholder mark is used (`apps/web/public/brand/`).
 - Microsoft Entra ID single sign-on is not implemented yet. The configuration variables exist, and the login page shows a note when they are set.
 - Malware scanning needs an external scanner: set `MALWARE_SCAN_WEBHOOK` and `MALWARE_SCAN_SECRET`. Without one, files are marked `not_scanned`.
-- Inline PDF preview in the document detail page uses the browser's built-in viewer. The PDF.js viewer from Phase 3 will replace it.
+- Drawing comparison assumes both revisions use the same sheet size and position (true for normal reissues). There is no manual alignment tool yet.
+- No text search inside drawings, no OCR for scanned sheets, and sheet-to-sheet hyperlinks are not detected automatically (they can be added with the Link tool).
+- Markups use a single shared layer per revision, plus private markups. Named layers are not implemented.
 
 ## Deployment requirements (summary)
 - A Cloudflare account with Workers, D1, R2, Durable Objects and Cron Triggers enabled (a Workers Paid plan is needed for Durable Objects). Nothing has been created.

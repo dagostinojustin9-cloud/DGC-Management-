@@ -4,6 +4,7 @@ import type { AppEnv } from '../env';
 import { requirePerm, visibleProjectsClause } from '../lib/authz';
 import { isoDate } from '../lib/util';
 import { pendingDocumentApprovals } from './documents';
+import { pendingRevisionCount } from './drawings';
 
 export const dashboardRoutes = new Hono<AppEnv>();
 
@@ -106,6 +107,40 @@ dashboardRoutes.get('/', async (c) => {
     const n = await pendingDocumentApprovals(db, user);
     if (n) approvals.push({ kind: 'documents', label: 'Documents awaiting approval', count: n, link: '/documents/view/approval' });
   }
+  {
+    const n = await pendingRevisionCount(db, user);
+    if (n) approvals.push({ kind: 'drawings', label: 'Drawing revisions awaiting approval', count: n, link: '/drawings/pending' });
+  }
+
+  // Drawings: recent current revisions and open drawing issues in visible projects.
+  let drawingRevisions: unknown[] = [];
+  let drawingIssues: unknown[] = [];
+  if (sections.includes('drawing_revisions')) {
+    const r = await db
+      .prepare(
+        `SELECT r.id, r.revision, r.decided_at, s.id AS sheet_id, s.number, s.title, p.id AS project_id, p.name AS project_name
+           FROM drawing_revisions r JOIN drawing_sheets s ON s.id = r.sheet_id AND s.deleted_at IS NULL JOIN projects p ON p.id = r.project_id
+          WHERE r.status = 'current' AND p.status != 'archived' AND ${vis.sql}
+          ORDER BY r.decided_at DESC LIMIT 8`,
+      )
+      .bind(...vis.binds)
+      .all();
+    drawingRevisions = r.results;
+  }
+  if (sections.includes('drawing_comments')) {
+    const r = await db
+      .prepare(
+        `SELECT m.id, m.text, m.due_date, m.assignee_id, m.updated_at, s.id AS sheet_id, s.number, p.id AS project_id, p.name AS project_name, u.name AS assignee_name,
+                (SELECT COUNT(*) FROM markup_comments mc WHERE mc.markup_id = m.id AND mc.deleted_at IS NULL) AS comment_count
+           FROM markups m JOIN drawing_sheets s ON s.id = m.sheet_id AND s.deleted_at IS NULL AND s.current_revision_id = m.revision_id
+           JOIN projects p ON p.id = m.project_id LEFT JOIN users u ON u.id = m.assignee_id
+          WHERE m.type = 'issue' AND m.status = 'open' AND m.visibility = 'shared' AND m.deleted_at IS NULL AND p.status != 'archived' AND ${vis.sql}
+          ORDER BY (m.assignee_id = ?) DESC, m.due_date IS NULL, m.due_date, m.updated_at DESC LIMIT 10`,
+      )
+      .bind(...vis.binds, user.id)
+      .all();
+    drawingIssues = r.results;
+  }
 
   return c.json({
     sections,
@@ -122,5 +157,7 @@ dashboardRoutes.get('/', async (c) => {
     deadlines: allDeadlines,
     activity: activity.results,
     approvals,
+    drawingRevisions,
+    drawingIssues,
   });
 });

@@ -7,6 +7,7 @@ import { fmtBytes, fmtDate, fmtDateTime, timeAgo } from '../../lib/format';
 import { fileUrl } from '../../lib/upload';
 import { Badge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Panel, errMsg, useToast } from '../../components/ui';
 import { DropZone, UploadList, useUploads } from '../../components/Upload';
+import { PdfPreview } from '../../components/PdfPreview';
 import { CATEGORY_LABELS, DOC_ACCEPT, DOC_STATUS, DocumentLibrary, ExpiryBadge, VISIBILITY_LABELS } from './DocumentLibrary';
 
 interface Row {
@@ -106,7 +107,7 @@ interface Detail {
 }
 
 function Preview({ v }: { v: Detail['versions'][number] }) {
-  if (v.extension === 'pdf') return <iframe title="Preview" src={fileUrl(v.file_id)} style={{ width: '100%', height: '72vh', border: 0, background: 'var(--surface-3)' }} />;
+  if (v.extension === 'pdf') return <PdfPreview fileId={v.file_id} />;
   if (['jpg', 'jpeg', 'png', 'webp'].includes(v.extension))
     return (
       <div style={{ background: 'var(--surface-3)', textAlign: 'center' }}>
