@@ -1,0 +1,121 @@
+import { DASHBOARD_WIDGETS } from '@dgc/shared';
+import { Hono } from 'hono';
+import type { AppEnv } from '../env';
+import { requirePerm, visibleProjectsClause } from '../lib/authz';
+import { isoDate } from '../lib/util';
+
+export const dashboardRoutes = new Hono<AppEnv>();
+
+/**
+ * Expected progress from the planned schedule: the linear fraction of the planned
+ * duration that has elapsed. "Behind schedule" = actual progress more than 10
+ * points below expected, or past the estimated completion date and not complete.
+ */
+export function expectedProgress(start: string | null, end: string | null, today = new Date()): number | null {
+  if (!start || !end) return null;
+  const s = Date.parse(start);
+  const e = Date.parse(end);
+  if (!(e > s)) return null;
+  const t = today.getTime();
+  return Math.max(0, Math.min(100, ((t - s) / (e - s)) * 100));
+}
+
+dashboardRoutes.get('/', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'dashboard.view');
+  const db = c.env.DB;
+
+  // Which sections this user sees: permission + admin-configured visibility for the role.
+  const cfg = await db
+    .prepare('SELECT widget_key, visible, position FROM dashboard_role_widgets WHERE role_id = ?')
+    .bind(user.roleId)
+    .all<{ widget_key: string; visible: number; position: number }>();
+  const cfgMap = new Map(cfg.results.map((r) => [r.widget_key, r]));
+  const sections = DASHBOARD_WIDGETS.filter((w) => w.available && user.permissions.has(w.permission))
+    .filter((w) => cfgMap.get(w.key)?.visible !== 0)
+    .sort((a, b) => (cfgMap.get(a.key)?.position ?? 999) - (cfgMap.get(b.key)?.position ?? 999))
+    .map((w) => w.key);
+
+  const vis = visibleProjectsClause(user);
+  const today = isoDate(new Date());
+  const in30 = isoDate(new Date(Date.now() + 30 * 86400_000));
+
+  const [projects, deadlines, milestones, activity] = await db.batch([
+    db
+      .prepare(
+        `SELECT p.id, p.name, p.number, p.status, p.progress_percent, p.start_date, p.estimated_completion_date, p.city, p.state, p.is_demo,
+                pm.name AS project_manager_name
+           FROM projects p LEFT JOIN users pm ON pm.id = p.project_manager_id
+          WHERE p.status != 'archived' AND ${vis.sql}
+          ORDER BY p.estimated_completion_date`,
+      )
+      .bind(...vis.binds),
+    db
+      .prepare(
+        `SELECT t.id, t.name, t.end_date AS due_date, t.status, p.id AS project_id, p.name AS project_name, 'task' AS kind
+           FROM tasks t JOIN projects p ON p.id = t.project_id
+          WHERE t.status != 'done' AND t.end_date IS NOT NULL AND t.end_date <= ? AND p.status IN ('active','planning','on_hold') AND ${vis.sql}
+          ORDER BY t.end_date LIMIT 15`,
+      )
+      .bind(in30, ...vis.binds),
+    db
+      .prepare(
+        `SELECT m.id, m.name, m.due_date, p.id AS project_id, p.name AS project_name, 'milestone' AS kind
+           FROM milestones m JOIN projects p ON p.id = m.project_id
+          WHERE m.completed_at IS NULL AND m.due_date <= ? AND p.status IN ('active','planning','on_hold') AND ${vis.sql}
+          ORDER BY m.due_date LIMIT 15`,
+      )
+      .bind(in30, ...vis.binds),
+    db
+      .prepare(
+        `SELECT a.id, a.summary, a.action, a.entity_type, a.entity_id, a.project_id, a.created_at, u.name AS actor_name
+           FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+          WHERE a.project_id IS NOT NULL AND a.project_id IN (SELECT p.id FROM projects p WHERE ${vis.sql})
+          ORDER BY a.created_at DESC LIMIT 15`,
+      )
+      .bind(...vis.binds),
+  ]);
+
+  type P = {
+    id: string;
+    name: string;
+    status: string;
+    progress_percent: number;
+    start_date: string | null;
+    estimated_completion_date: string | null;
+  };
+  const projRows = (projects.results as P[]).map((p) => {
+    const expected = expectedProgress(p.start_date, p.estimated_completion_date);
+    const overdue = !!p.estimated_completion_date && p.estimated_completion_date < today && p.progress_percent < 100;
+    const behind = p.status === 'active' && (overdue || (expected !== null && p.progress_percent + 10 < expected));
+    return { ...p, expected_progress: expected === null ? null : Math.round(expected), behind_schedule: behind };
+  });
+
+  const active = projRows.filter((p) => p.status === 'active');
+  const avg = active.length ? active.reduce((s, p) => s + p.progress_percent, 0) / active.length : 0;
+
+  const allDeadlines = [...(deadlines.results as { due_date: string }[]), ...(milestones.results as { due_date: string }[])]
+    .sort((a, b) => a.due_date.localeCompare(b.due_date))
+    .slice(0, 15)
+    .map((d) => ({ ...d, overdue: d.due_date < today }));
+
+  // Pending approvals that this user can act on. Modules add to this list as they are built.
+  const approvals: { kind: string; label: string; count: number; link: string }[] = [];
+
+  return c.json({
+    sections,
+    generatedAt: new Date().toISOString(),
+    kpis: {
+      activeProjects: active.length,
+      totalProjects: projRows.length,
+      averageProgress: Math.round(avg),
+      behindSchedule: projRows.filter((p) => p.behind_schedule).length,
+      deadlinesNext30: allDeadlines.length,
+      overdueItems: allDeadlines.filter((d) => d.overdue).length,
+    },
+    projects: projRows,
+    deadlines: allDeadlines,
+    activity: activity.results,
+    approvals,
+  });
+});

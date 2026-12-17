@@ -1,0 +1,40 @@
+# DGC One — Cloudflare Worker (API + static frontend)
+# Resource IDs below are placeholders. See docs/DEPLOYMENT.md before deploying.
+name = "dgc-one"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The built React app (apps/web/dist) is served as static assets.
+# Requests to /api/* always reach the Worker first.
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dgc-one"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "dgc-one-files"
+
+[[durable_objects.bindings]]
+name = "COLLAB"
+class_name = "CollabRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CollabRoom"]
+
+[vars]
+APP_NAME = "DGC One"
+APP_ENV = "development"
+SESSION_IDLE_MINUTES = "720"
+SESSION_ABSOLUTE_HOURS = "168"
+# Comma-separated list of allowed origins for state-changing requests (CSRF check).
+ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:8787"

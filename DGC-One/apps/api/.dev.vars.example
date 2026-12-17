@@ -1,0 +1,12 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# 32+ random bytes, base64. Used to encrypt MFA secrets at rest. Generate with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=
+# Optional Microsoft Entra ID (OIDC) single sign-on
+ENTRA_TENANT_ID=
+ENTRA_CLIENT_ID=
+ENTRA_CLIENT_SECRET=
+# Optional: AI features stay disabled unless the company explicitly enables them in Admin > Settings
+AI_PROVIDER_API_KEY=
+# Local testing only: raise the per-IP sign-in limit so automated tests are not throttled
+LOGIN_IP_LIMIT=

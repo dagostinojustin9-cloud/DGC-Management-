@@ -1,0 +1,46 @@
+import { Hono } from 'hono';
+import type { AppEnv, Env } from './env';
+import { HttpError } from './lib/util';
+import { csrf, requireAuth, securityHeaders } from './middleware/security';
+import { adminRoutes } from './routes/admin';
+import { authRoutes } from './routes/auth';
+import { dashboardRoutes } from './routes/dashboard';
+import { notificationRoutes } from './routes/notifications';
+import { registerModuleRoutes } from './routes/modules';
+
+export { CollabRoom } from './collab';
+
+const app = new Hono<AppEnv>();
+
+app.use('/api/*', securityHeaders);
+app.use('/api/*', csrf);
+
+app.get('/api/health', (c) => c.json({ ok: true, app: c.env.APP_NAME, time: new Date().toISOString() }));
+
+app.route('/api/auth', authRoutes);
+
+// Everything else under /api requires a signed-in user.
+const api = new Hono<AppEnv>();
+api.use('*', requireAuth);
+api.route('/dashboard', dashboardRoutes);
+api.route('/notifications', notificationRoutes);
+api.route('/admin', adminRoutes);
+registerModuleRoutes(api);
+app.route('/api', api);
+
+app.notFound((c) => {
+  if (c.req.path.startsWith('/api/')) return c.json({ error: 'Not found', code: 'not_found' }, 404);
+  return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text('Not found', 404);
+});
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.message, code: err.code }, err.status as 400);
+  }
+  console.error('Unhandled error', err);
+  return c.json({ error: 'Something went wrong on the server. The problem has been logged.', code: 'internal' }, 500);
+});
+
+export default {
+  fetch: app.fetch,
+} satisfies ExportedHandler<Env>;
