@@ -299,6 +299,67 @@ const annInput = z.object({
   clientId: z.string().max(64).optional(),
 });
 
+/** Point-count rules per annotation type: [min, max]. */
+const POINT_RULES: Record<string, [number, number]> = {
+  pin: [1, 1],
+  issue: [1, 1],
+  label: [1, 1],
+  elevation: [1, 1],
+  distance: [2, 2],
+  polyline: [2, 5000],
+  area: [3, 5000],
+  volume: [3, 5000],
+};
+
+type V3 = [number, number, number];
+const clientVolume = z.object({
+  cut: z.number().finite().min(0),
+  fill: z.number().finite().min(0),
+  baseElevation: z.number().finite(),
+  baseMode: z.enum(['lowest', 'average', 'custom', 'survey']),
+  cellSize: z.number().finite().positive(),
+  comparedDatasetId: z.string().max(64).nullable().optional(),
+});
+
+/**
+ * Measurement results are computed here from the stored points, so what everyone sees
+ * matches the geometry. Volumes need the surface model, which only the browser has
+ * loaded: those figures come from the client and are labelled as such.
+ */
+export function measurementResult(type: string, points: V3[], client?: Record<string, unknown> | null): Record<string, number | string | null> | null {
+  const hyp = (a: V3, b: V3) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const hor = (a: V3, b: V3) => Math.hypot(b[0] - a[0], b[2] - a[2]);
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
+  if (type === 'elevation') return { elevation: r4(points[0][1]) };
+  if (type === 'distance' || type === 'polyline') {
+    let d3 = 0, d2 = 0;
+    for (let i = 1; i < points.length; i++) {
+      d3 += hyp(points[i - 1], points[i]);
+      d2 += hor(points[i - 1], points[i]);
+    }
+    return { length: r4(d3), horizontal: r4(d2), rise: r4(points[points.length - 1][1] - points[0][1]), segments: points.length - 1 };
+  }
+  if (type === 'area' || type === 'volume') {
+    let a = 0, per = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i], q = points[(i + 1) % points.length];
+      a += p[0] * q[2] - q[0] * p[2];
+      per += hor(p, q);
+    }
+    const base = { area: r4(Math.abs(a) / 2), perimeter: r4(per) };
+    if (type === 'area') return base;
+    const v = clientVolume.safeParse(client ?? {});
+    if (!v.success) throw new HttpError(400, 'Volume results are missing or invalid.');
+    return { ...base, cut: r4(v.data.cut), fill: r4(v.data.fill), net: r4(v.data.fill - v.data.cut), baseElevation: r4(v.data.baseElevation), baseMode: v.data.baseMode, cellSize: r4(v.data.cellSize), comparedDatasetId: v.data.comparedDatasetId ?? null, computedBy: 'browser' };
+  }
+  return null;
+}
+
+function checkPoints(type: string, points: V3[]) {
+  const [min, max] = POINT_RULES[type] ?? [1, 1];
+  if (points.length < min || points.length > max) throw new HttpError(400, `A ${type} needs ${min === max ? min : `${min} or more`} point${min === 1 && max === 1 ? '' : 's'}.`);
+}
+
 const ANN_SELECT = `SELECT n.id, n.dataset_id, n.type, n.geometry, n.camera, n.title, n.text, n.color, n.result, n.visibility, n.status, n.assignee_id, n.due_date,
         n.version, n.created_by, n.created_at, n.updated_at, cu.name AS created_by_name, au.name AS assignee_name,
         (SELECT COUNT(*) FROM annotation_3d_comments c WHERE c.annotation_id = n.id AND c.deleted_at IS NULL) AS comment_count
@@ -337,6 +398,8 @@ droneRoutes.post('/datasets/:id/annotations', async (c) => {
   const input = await body(c, annInput);
   requireProjectPerm(access, MEASURE_TYPES.has(input.type) ? 'drone.measure' : 'drone.annotate');
   if (input.type === 'issue' && input.visibility === 'private') throw new HttpError(400, 'Issues are always shared with the project team.');
+  checkPoints(input.type, input.geometry.points);
+  const result = measurementResult(input.type, input.geometry.points, input.result);
   await checkAssignee(c.env.DB, d.project_id, input.assigneeId);
   const id = newId('a3d');
   const now = nowIso();
@@ -354,7 +417,7 @@ droneRoutes.post('/datasets/:id/annotations', async (c) => {
       input.title ?? null,
       input.text ?? null,
       input.color ?? '#c0392b',
-      input.result ? JSON.stringify(input.result) : null,
+      result ? JSON.stringify(result) : null,
       input.visibility ?? 'shared',
       input.status ?? 'open',
       input.assigneeId ?? null,
@@ -404,6 +467,10 @@ droneRoutes.patch('/annotations/:id', async (c) => {
   requireProjectPerm(access, MEASURE_TYPES.has(n.type) ? 'drone.measure' : 'drone.annotate');
   if (statusOnly ? !mayResolve : !own && !moderator) throw new HttpError(403, 'Only the author or a publisher can change this annotation.');
   if (input.visibility === 'private' && (n.type === 'issue' || !own)) throw new HttpError(400, 'This annotation cannot be made private.');
+  if (input.geometry) {
+    checkPoints(n.type, input.geometry.points);
+    input.result = measurementResult(n.type, input.geometry.points, input.result) as typeof input.result;
+  } else if ('result' in input) delete input.result; // results always follow the geometry
   await checkAssignee(c.env.DB, d.project_id, input.assigneeId);
   const map: Record<string, string> = { geometry: 'geometry', camera: 'camera', title: 'title', text: 'text', color: 'color', result: 'result', visibility: 'visibility', status: 'status', assigneeId: 'assignee_id', dueDate: 'due_date' };
   const sets: string[] = [];
@@ -480,6 +547,89 @@ droneRoutes.delete('/comments/:id', async (c) => {
   if (row.created_by !== user.id && !access.permissions.has('drone.publish')) throw new HttpError(403, 'You can only delete your own comments.');
   await c.env.DB.prepare('UPDATE annotation_3d_comments SET deleted_at = ? WHERE id = ?').bind(nowIso(), row.id).run();
   notifyRoom(c, `drone:${d.id}`, { type: 'comments.changed', id: row.annotation_id });
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Drawing overlays
+
+const transformInput = z
+  .object({ a: z.number().finite(), b: z.number().finite(), tx: z.number().finite(), tz: z.number().finite() })
+  .refine((t) => Math.hypot(t.a, t.b) > 1e-9 && Math.hypot(t.a, t.b) < 1000, 'Invalid overlay scale.');
+const cropInput = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]).refine((c) => c[2] > c[0] && c[3] > c[1], 'Invalid crop.');
+
+droneRoutes.get('/datasets/:id/overlays', async (c) => {
+  const user = c.get('user');
+  const { d, access } = await loadDataset(c.env, user, c.req.param('id'));
+  // Overlays show drawings, so they follow drawing visibility too.
+  if (!access.permissions.has('drawings.view')) return c.json({ items: [], canManage: false });
+  const seePending = access.permissions.has('drawings.upload') || access.permissions.has('drawings.approve_revisions');
+  const rows = await c.env.DB.prepare(
+    `SELECT o.id, o.name, o.transform, o.crop, o.opacity, o.revision_id, o.created_at, o.updated_at, u.name AS created_by_name,
+            r.file_id, r.page_index, r.page_width, r.page_height, r.revision, r.status AS revision_status, s.id AS sheet_id, s.number AS sheet_number, s.title AS sheet_title,
+            s.current_revision_id
+       FROM drone_overlays o JOIN drawing_revisions r ON r.id = o.revision_id JOIN drawing_sheets s ON s.id = r.sheet_id JOIN users u ON u.id = o.created_by
+      WHERE o.dataset_id = ? AND o.deleted_at IS NULL AND s.deleted_at IS NULL AND r.status != 'rejected' ${seePending ? '' : "AND r.status != 'pending'"}
+      ORDER BY o.created_at`,
+  )
+    .bind(d.id)
+    .all<Record<string, unknown>>();
+  return c.json({
+    items: rows.results.map((r) => ({ ...r, transform: JSON.parse(r.transform as string), crop: r.crop ? JSON.parse(r.crop as string) : null })),
+    canManage: access.permissions.has('drone.publish'),
+  });
+});
+
+droneRoutes.post('/datasets/:id/overlays', async (c) => {
+  const user = c.get('user');
+  const { d, access } = await loadDataset(c.env, user, c.req.param('id'));
+  requireProjectPerm(access, 'drone.publish');
+  requireProjectPerm(access, 'drawings.view');
+  const input = await body(c, z.object({ revisionId: z.string().max(64), name: optText(200), transform: transformInput, crop: cropInput.nullable().optional(), opacity: z.number().min(0.05).max(1).optional() }));
+  const rev = await c.env.DB.prepare("SELECT r.id FROM drawing_revisions r JOIN drawing_sheets s ON s.id = r.sheet_id WHERE r.id = ? AND r.project_id = ? AND s.deleted_at IS NULL AND r.status IN ('current','superseded')")
+    .bind(input.revisionId, d.project_id)
+    .first();
+  if (!rev) throw new HttpError(400, 'Choose an approved drawing revision from this project.');
+  const id = newId('dov');
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO drone_overlays (id, project_id, dataset_id, revision_id, name, transform, crop, opacity, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(
+      id, d.project_id, d.id, input.revisionId, input.name ?? null, JSON.stringify(input.transform), input.crop ? JSON.stringify(input.crop) : null, input.opacity ?? 0.75, user.id, now, now,
+    ),
+    auditStmt(c.env.DB, { actorId: user.id, action: 'drone.overlay_create', entityType: 'drone_overlay', entityId: id, projectId: d.project_id, summary: `${user.name} aligned a drawing overlay on "${d.name}"` }),
+  ]);
+  notifyRoom(c, `drone:${d.id}`, { type: 'overlays.changed' });
+  return c.json({ id }, 201);
+});
+
+async function loadOverlay(env: Env, user: AuthUser, id: string) {
+  const o = await env.DB.prepare('SELECT id, dataset_id FROM drone_overlays WHERE id = ? AND deleted_at IS NULL').bind(id).first<{ id: string; dataset_id: string }>();
+  if (!o) throw new HttpError(404, 'Overlay not found.', 'not_found');
+  const { d, access } = await loadDataset(env, user, o.dataset_id);
+  requireProjectPerm(access, 'drone.publish');
+  return { o, d };
+}
+
+droneRoutes.patch('/overlays/:id', async (c) => {
+  const user = c.get('user');
+  const { o, d } = await loadOverlay(c.env, user, c.req.param('id'));
+  const input = await body(c, z.object({ name: optText(200), transform: transformInput.optional(), crop: cropInput.nullable().optional(), opacity: z.number().min(0.05).max(1).optional() }));
+  const sets: string[] = [];
+  const binds: unknown[] = [];
+  if ('name' in input) sets.push('name = ?'), binds.push(input.name ?? null);
+  if (input.transform) sets.push('transform = ?'), binds.push(JSON.stringify(input.transform));
+  if ('crop' in input) sets.push('crop = ?'), binds.push(input.crop ? JSON.stringify(input.crop) : null);
+  if (input.opacity !== undefined) sets.push('opacity = ?'), binds.push(input.opacity);
+  if (!sets.length) return c.json({ ok: true });
+  await c.env.DB.prepare(`UPDATE drone_overlays SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).bind(...binds, nowIso(), o.id).run();
+  notifyRoom(c, `drone:${d.id}`, { type: 'overlays.changed' });
+  return c.json({ ok: true });
+});
+
+droneRoutes.delete('/overlays/:id', async (c) => {
+  const user = c.get('user');
+  const { o, d } = await loadOverlay(c.env, user, c.req.param('id'));
+  await c.env.DB.prepare('UPDATE drone_overlays SET deleted_at = ? WHERE id = ?').bind(nowIso(), o.id).run();
+  notifyRoom(c, `drone:${d.id}`, { type: 'overlays.changed' });
   return c.json({ ok: true });
 });
 

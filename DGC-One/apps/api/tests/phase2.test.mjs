@@ -121,8 +121,11 @@ test('signed URLs expire-able, work without cookie, and reject tampering', async
   const res = await fetch(BASE + s.data.url);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-disposition'), /attachment/);
-  const tampered = s.data.url.replace(/.$/, (ch) => (ch === 'A' ? 'B' : 'A'));
-  assert.equal((await fetch(BASE + tampered)).status, 403);
+  // Every other final character must fail, including non-canonical encodings of the same bytes.
+  const last = s.data.url.slice(-1);
+  for (const ch of 'ABCDEFQgw_-'.split('').filter((x) => x !== last)) assert.equal((await fetch(BASE + s.data.url.slice(0, -1) + ch)).status, 403, `final char ${ch}`);
+  assert.equal((await fetch(BASE + s.data.url.slice(0, -1))).status, 403, 'truncated signature');
+  assert.equal((await fetch(BASE + s.data.url + '!')).status, 403, 'invalid characters');
 });
 
 test('company document library and folders', async () => {

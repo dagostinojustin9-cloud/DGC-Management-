@@ -387,6 +387,7 @@ const ins = (t: string, row: Record<string, unknown>) => sql.push(`INSERT INTO $
 const now = new Date().toISOString();
 const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
+sql.push(`DELETE FROM drone_overlays WHERE revision_id IN (SELECT id FROM drawing_revisions WHERE project_id = '${PROJECT}');`);
 sql.push(`DELETE FROM markup_comments WHERE markup_id IN (SELECT id FROM markups WHERE project_id = '${PROJECT}');`);
 sql.push(`DELETE FROM markups WHERE project_id = '${PROJECT}';`);
 sql.push(`UPDATE drawing_sheets SET current_revision_id = NULL WHERE project_id = '${PROJECT}';`);

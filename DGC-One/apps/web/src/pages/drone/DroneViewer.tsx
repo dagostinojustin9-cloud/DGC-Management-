@@ -8,8 +8,13 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Hexagon,
   MapPin,
   Maximize,
+  Mountain,
+  MoveVertical,
+  Ruler,
+  Spline,
   MousePointer2,
   Move,
   PanelRight,
@@ -30,6 +35,22 @@ import { Avatar, Badge, Empty, ErrorBox, Field, Loading, Modal, errMsg, useToast
 import type { ProjectDetail } from '../projects/ProjectPage';
 import { KIND_LABELS, NewDatasetModal, STATUS_LABELS, useDatasets, type DronePerms } from './DroneTab';
 import { SiteScene, isViewable, type CameraView, type SceneAsset, type Vec3 } from './scene';
+import { drawMeasures, labelAnchor, solveSimilarity, type MeasureShape } from './analysis';
+import {
+  AlignSourceModal,
+  ComparePanel,
+  MEASURE_TYPES,
+  MeasureModal,
+  MeasureSummary,
+  OverlaysPanel,
+  useOverlayMeshes,
+  useOverlays,
+  type AlignSource,
+  type MeasureType,
+  type Overlay,
+  type OverlayView,
+} from './DroneTools';
+import { fmtLen, measureLabel, useUnits, type Units } from './units';
 
 type AnnType = 'pin' | 'issue' | 'label';
 export interface Annotation {
@@ -41,6 +62,7 @@ export interface Annotation {
   title: string | null;
   text: string | null;
   color: string;
+  result: Record<string, number | string | null> | null;
   visibility: 'private' | 'shared';
   status: 'open' | 'resolved';
   assignee_id: string | null;
@@ -84,13 +106,28 @@ interface Comment {
   author_photo: string | null;
 }
 
-type Tool = 'navigate' | AnnType;
+type Tool = 'navigate' | AnnType | MeasureType | 'align';
 const TOOLS: { id: Tool; label: string; key: string; icon: typeof MapPin }[] = [
   { id: 'navigate', label: 'Navigate (V)', key: 'v', icon: MousePointer2 },
   { id: 'pin', label: 'Pin note (P)', key: 'p', icon: MapPin },
   { id: 'issue', label: 'Issue (I)', key: 'i', icon: TriangleAlert },
   { id: 'label', label: 'Label (L)', key: 'l', icon: Tag },
 ];
+const MEASURE_TOOLS: { id: MeasureType; label: string; key: string; icon: typeof MapPin }[] = [
+  { id: 'distance', label: 'Distance (D)', key: 'd', icon: Ruler },
+  { id: 'polyline', label: 'Path length (O)', key: 'o', icon: Spline },
+  { id: 'area', label: 'Area (A)', key: 'a', icon: Hexagon },
+  { id: 'volume', label: 'Volume (U)', key: 'u', icon: Mountain },
+  { id: 'elevation', label: 'Spot elevation (E)', key: 'e', icon: MoveVertical },
+];
+const isMeasure = (t: string): t is MeasureType => (MEASURE_TYPES as string[]).includes(t);
+const MEASURE_HINT: Record<MeasureType, string> = {
+  distance: 'Click two points.',
+  polyline: 'Click points along the path; double-click or press Enter to finish.',
+  area: 'Click the corners; click the first point, double-click or press Enter to close.',
+  volume: 'Click around the stockpile or pit; click the first point, double-click or press Enter to close.',
+  elevation: 'Click a point.',
+};
 const TYPE_LABEL: Record<string, string> = { pin: 'Note', issue: 'Issue', label: 'Label', distance: 'Distance', area: 'Area', volume: 'Volume', elevation: 'Elevation', polyline: 'Polyline' };
 const COLORS = ['#c0392b', '#d4a017', '#1f7a3a', '#1f5fbf', '#6b3fa0', '#2b2b2b'];
 
@@ -115,16 +152,23 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
   const [draft, setDraft] = useState<{ type: AnnType; point: Vec3; normal?: Vec3 } | null>(null);
   const [editing, setEditing] = useState<Annotation | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
-  const [tab, setTab] = useState<'annotations' | 'dataset'>('annotations');
+  const [tab, setTab] = useState<'annotations' | 'compare' | 'overlays' | 'dataset'>('annotations');
   const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 900);
   const [showPins, setShowPins] = useState(true);
   const [showResolved, setShowResolved] = useState(false);
   const [cursor, setCursor] = useState<Vec3 | null>(null);
   const [adding, setAdding] = useState(false);
+  const [units, setUnits] = useUnits();
+  const [mdraft, setMdraft] = useState<Vec3[]>([]);
+  const [pendingMeasure, setPendingMeasure] = useState<{ type: MeasureType; points: Vec3[] } | null>(null);
+  const [alignModal, setAlignModal] = useState<{ initial?: Overlay } | null>(null);
+  const [align, setAlign] = useState<(AlignSource & { m1?: Vec3 }) | null>(null);
+  const [overlayViews, setOverlayViews] = useState<Record<string, OverlayView>>({});
+  const overlays = useOverlays(datasetId);
 
   const viewable = useMemo(() => (ds.data?.assets ?? []).filter(isViewable), [ds.data]);
   const perms = ds.data?.permissions;
-  const items = useMemo(() => (anns.data?.items ?? []).filter((a) => ['pin', 'issue', 'label'].includes(a.type)), [anns.data]);
+  const items = useMemo(() => anns.data?.items ?? [], [anns.data]);
   const visible = useMemo(() => items.filter((a) => showResolved || a.status === 'open' || a.id === selected), [items, showResolved, selected]);
   const sel = items.find((a) => a.id === selected) ?? null;
   const issueNo = useMemo(() => new Map(items.filter((a) => a.type === 'issue').map((a, i) => [a.id, i + 1])), [items]);
@@ -143,7 +187,19 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
       qc.invalidateQueries({ queryKey: ['drone-ann', datasetId] });
     }
     if (e.type === 'dataset.changed') qc.invalidateQueries({ queryKey: ['drone-dataset', datasetId] });
+    if (e.type === 'overlays.changed') qc.invalidateQueries({ queryKey: ['drone-overlays', datasetId] });
   });
+
+  // Overlay view settings: visible by default with the saved opacity; adjustments are per viewer.
+  const overlayItems = useMemo(() => overlays.data?.items ?? [], [overlays.data]);
+  useEffect(() => {
+    setOverlayViews((v) => {
+      const next = { ...v };
+      for (const o of overlayItems) if (!next[o.id]) next[o.id] = { visible: true, opacity: o.opacity, tint: '#111111', paper: false };
+      return next;
+    });
+  }, [overlayItems]);
+  useOverlayMeshes(ready ? sceneRef.current : null, ready, overlayItems, overlayViews);
 
   // ---------------------------------------------------------------- scene lifecycle
   const assetKey = viewable.map((a) => a.id).join(',');
@@ -192,7 +248,7 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
       for (const a of visibleRef.current) {
         const el = pinRefs.current.get(a.id);
         if (!el) continue;
-        const p = s.project(a.geometry.points[0]);
+        const p = s.project(labelAnchor(a.type, a.geometry.points));
         el.style.transform = `translate(${p.x}px, ${p.y}px)`;
         el.style.display = p.visible ? '' : 'none';
         shown.add(a.id);
@@ -202,13 +258,31 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
     s.invalidate();
   }, [ready, visible, showPins]);
 
+  // Measurement lines (saved and in progress) are drawn in the scene itself.
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || !ready) return;
+    const shapes: MeasureShape[] = (showPins ? visible : [])
+      .filter((a) => isMeasure(a.type) && a.type !== 'elevation')
+      .map((a) => ({ id: a.id, points: a.geometry.points, closed: a.type === 'area' || a.type === 'volume', color: a.color, selected: a.id === selected }));
+    const pts = pendingMeasure?.points ?? mdraft;
+    if (pts.length) {
+      const t = pendingMeasure?.type ?? tool;
+      const closedType = t === 'area' || t === 'volume';
+      shapes.push({ id: 'draft', points: pendingMeasure || !cursor ? pts : [...pts, cursor], closed: closedType && !!pendingMeasure, color: '#e67e22' });
+    }
+    if (align?.m1) shapes.push({ id: 'align', points: cursor ? [align.m1, cursor] : [align.m1], closed: false, color: '#c0392b', dashed: true });
+    drawMeasures(s.helpers, shapes);
+    s.invalidate();
+  }, [ready, visible, showPins, selected, mdraft, cursor, tool, pendingMeasure, align]);
+
   // Deep link / selection → fly to the saved view.
   const flown = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || !sel || flown.current === sel.id) return;
     flown.current = sel.id;
     if (sel.camera) sceneRef.current?.setView(sel.camera);
-    else sceneRef.current?.focus(sel.geometry.points[0]);
+    else sceneRef.current?.focus(labelAnchor(sel.type, sel.geometry.points));
   }, [ready, sel]);
   useEffect(() => {
     const p = new URLSearchParams(params);
@@ -224,18 +298,49 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = TOOLS.find((x) => x.key === e.key.toLowerCase());
-      if (t && (t.id === 'navigate' || perms?.annotate)) setTool(t.id);
+      const m = MEASURE_TOOLS.find((x) => x.key === e.key.toLowerCase());
+      if (!ready) return;
+      if (e.key === 'Enter' && isMeasure(tool)) {
+        e.preventDefault();
+        finishMeasure();
+      }
+      else if (e.key === 'Backspace' && mdraft.length) {
+        e.preventDefault();
+        setMdraft((d) => d.slice(0, -1));
+      }
+      else if (t && (t.id === 'navigate' || perms?.annotate)) selectTool(t.id);
+      else if (m && perms?.measure) selectTool(m.id);
       else if (e.key === 'f') sceneRef.current?.fit();
       else if (e.key === 't') sceneRef.current?.topView();
       else if (e.key === 'Escape') {
-        setTool('navigate');
-        setMoving(null);
+        selectTool('navigate');
         setSelected(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [perms?.annotate]);
+  });
+
+  function selectTool(t: Tool) {
+    setTool(t);
+    setMoving(null);
+    setMdraft([]);
+    if (t !== 'align') setAlign(null);
+  }
+
+  /** Completes a multi-point measurement (double-click, Enter or closing the shape). */
+  function finishMeasure(extra?: Vec3[]) {
+    if (!isMeasure(tool)) return;
+    const raw = [...mdraft, ...(extra ?? [])];
+    const pts = raw.filter((p, i) => i === 0 || Math.hypot(p[0] - raw[i - 1][0], p[1] - raw[i - 1][1], p[2] - raw[i - 1][2]) > 1e-3);
+    const min = tool === 'distance' || tool === 'polyline' ? 2 : tool === 'elevation' ? 1 : 3;
+    if (pts.length < min) {
+      if (pts.length) toast(`Add at least ${min} points.`, true);
+      return;
+    }
+    setPendingMeasure({ type: tool, points: pts });
+    setMdraft([]);
+  }
 
   // ---------------------------------------------------------------- pointer
   const down = useRef<{ x: number; y: number } | null>(null);
@@ -255,6 +360,23 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
       toast('Click on the model surface.', true);
       return;
     }
+    if (tool === 'align' && align) {
+      if (!align.m1) return setAlign({ ...align, m1: hit.point });
+      await saveAlignment(align, align.m1, hit.point);
+      return;
+    }
+    if (isMeasure(tool)) {
+      if (pendingMeasure) return;
+      if (tool === 'elevation') return setPendingMeasure({ type: 'elevation', points: [hit.point] });
+      if (tool === 'distance' && mdraft.length === 1) return finishMeasure([hit.point]);
+      if ((tool === 'area' || tool === 'volume') && mdraft.length >= 3) {
+        const first = s.project(mdraft[0]);
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        if (Math.hypot(first.x - (e.clientX - r.left), first.y - (e.clientY - r.top)) < 12) return finishMeasure();
+      }
+      setMdraft((d) => [...d, hit.point]);
+      return;
+    }
     if (moving) {
       const a = items.find((x) => x.id === moving);
       setMoving(null);
@@ -263,8 +385,25 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
     }
     setDraft({ type: tool as AnnType, point: hit.point, normal: hit.normal });
   }
+
+  async function saveAlignment(src: AlignSource, m1: Vec3, m2: Vec3) {
+    try {
+      const t = solveSimilarity(src.p1, src.p2, [m1[0], m1[2]], [m2[0], m2[2]]);
+      if (src.overlayId) await patch(`/api/drone/overlays/${src.overlayId}`, { transform: t, crop: src.crop });
+      else await post(`/api/drone/datasets/${datasetId}/overlays`, { revisionId: src.revisionId, name: src.name, transform: t, crop: src.crop, opacity: 0.8 });
+      qc.invalidateQueries({ queryKey: ['drone-overlays', datasetId] });
+      if (src.overlayId) setOverlayViews((v) => ({ ...v, [src.overlayId!]: { ...v[src.overlayId!], visible: true } }));
+      const ftPerIn = (Math.hypot(t.a, t.b) * 72) / 0.3048;
+      toast(`Overlay aligned. Check the scale: 1" on the sheet = ${ftPerIn.toFixed(1)} ft on the model.`);
+      setTab('overlays');
+      setPanelOpen(true);
+    } catch (e) {
+      toast(errMsg(e), true);
+    }
+    selectTool('navigate');
+  }
   function onPointerMove(e: React.PointerEvent) {
-    if (down.current || !ready) return;
+    if (!ready || (down.current && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 5)) return;
     const now = performance.now();
     if (now - hoverTimer.current < 120) return;
     hoverTimer.current = now;
@@ -295,6 +434,31 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
       setTool('navigate');
       flown.current = r.item.id;
       setSelected(r.item.id);
+    } catch (e) {
+      toast(errMsg(e), true);
+    }
+  }
+
+  async function saveMeasure(v: { title: string; text: string; visibility: 'private' | 'shared'; color: string; volume?: { cut: number; fill: number; baseElevation: number; baseMode: string; cellSize: number } }) {
+    if (!pendingMeasure) return;
+    try {
+      const r = await post<{ item: Annotation }>(`/api/drone/datasets/${datasetId}/annotations`, {
+        type: pendingMeasure.type,
+        geometry: { points: pendingMeasure.points, closed: pendingMeasure.type === 'area' || pendingMeasure.type === 'volume' },
+        camera: sceneRef.current?.getView() ?? null,
+        title: v.title || null,
+        text: v.text || null,
+        color: v.color,
+        visibility: v.visibility,
+        result: v.volume ? { cut: v.volume.cut, fill: v.volume.fill, baseElevation: v.volume.baseElevation, baseMode: v.volume.baseMode, cellSize: v.volume.cellSize } : null,
+        clientId: CLIENT_ID,
+      });
+      setAnn((l) => [...l, r.item]);
+      setPendingMeasure(null);
+      selectTool('navigate');
+      flown.current = r.item.id;
+      setSelected(r.item.id);
+      setTab('annotations');
     } catch (e) {
       toast(errMsg(e), true);
     }
@@ -345,6 +509,10 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
         {!dataset.published && <Badge tone="info">Not published</Badge>}
         {dataset.status !== 'ready' && <Badge tone="warn">{STATUS_LABELS[dataset.status]}</Badge>}
         <div style={{ flex: 1 }} />
+        <select className="input input-sm" style={{ width: 92 }} value={units} onChange={(e) => setUnits(e.target.value as Units)} aria-label="Units" title="Measurement units">
+          <option value="m">Metric</option>
+          <option value="ft">US (ft)</option>
+        </select>
         <div className="presence hide-sm" title={connected ? 'Live: changes appear for everyone viewing this dataset' : 'Reconnecting…'}>
           <span className={`dot ${connected ? 'on' : ''}`} />
           {presence.slice(0, 5).map((p) => (
@@ -368,10 +536,21 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
               aria-label={t.label}
               aria-pressed={tool === t.id}
               disabled={!ready || (t.id !== 'navigate' && !perms?.annotate)}
-              onClick={() => {
-                setTool(t.id);
-                setMoving(null);
-              }}
+              onClick={() => selectTool(t.id)}
+            >
+              <t.icon size={17} />
+            </button>
+          ))}
+          <div className="sep" />
+          {MEASURE_TOOLS.map((t) => (
+            <button
+              key={t.id}
+              className={`tool ${tool === t.id ? 'active' : ''}`}
+              title={!perms?.measure ? `${t.label} — you do not have permission to measure` : t.label}
+              aria-label={t.label}
+              aria-pressed={tool === t.id}
+              disabled={!ready || !perms?.measure}
+              onClick={() => selectTool(t.id)}
             >
               <t.icon size={17} />
             </button>
@@ -392,18 +571,39 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
           {(tool !== 'navigate' || moving) && (
             <div className="viewer-options">
               <span className="small">
-                {moving ? 'Click the model to place the annotation at its new location.' : `Click the model to place a ${TYPE_LABEL[tool].toLowerCase()}.`} Drag to orbit, right-drag to pan, scroll to zoom. Esc to cancel.
+                {moving
+                  ? 'Click the model to place the annotation at its new location.'
+                  : tool === 'align'
+                    ? align?.m1
+                      ? 'Now click point B (the same feature as B on the drawing).'
+                      : 'Click point A on the model (the same feature as A on the drawing).'
+                    : isMeasure(tool)
+                      ? MEASURE_HINT[tool]
+                      : `Click the model to place a ${TYPE_LABEL[tool].toLowerCase()}.`}{' '}
+                Drag to orbit, right-drag to pan, scroll to zoom. Esc to cancel.
               </span>
+              {isMeasure(tool) && mdraft.length > 0 && (
+                <>
+                  <button className="btn btn-sm" onClick={() => setMdraft((d) => d.slice(0, -1))}>
+                    Undo point
+                  </button>
+                  {tool !== 'distance' && (
+                    <button className="btn btn-sm btn-primary" onClick={() => finishMeasure()}>
+                      Finish
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
           <div className="viewer-stage drone-stage" style={{ cursor: tool !== 'navigate' || moving ? 'crosshair' : 'grab' }}>
             {viewable.length ? (
-              <div ref={stageRef} className="drone-canvas" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerMove={onPointerMove} onPointerLeave={() => setCursor(null)} />
+              <div ref={stageRef} className="drone-canvas" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerMove={onPointerMove} onPointerLeave={() => setCursor(null)} onDoubleClick={() => finishMeasure()} />
             ) : (
               <NoViewable status={dataset.status} assets={assets} canUpload={!!perms?.upload} onAdd={() => setAdding(true)} />
             )}
             {ready && (
-              <div className="drone-pins" aria-label="Annotations">
+              <div className={`drone-pins ${tool !== 'navigate' || moving ? 'passive' : ''}`} aria-label="Annotations">
                 {visible.map((a) => (
                   <button
                     key={a.id}
@@ -422,7 +622,12 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
                     onPointerUp={(e) => e.stopPropagation()}
                     title={a.title ?? a.text ?? TYPE_LABEL[a.type]}
                   >
-                    {a.type === 'label' ? (
+                    {isMeasure(a.type) ? (
+                      <span className="drone-measure" style={{ borderColor: a.color }}>
+                        {a.title ? <b>{a.title}: </b> : null}
+                        {measureLabel(a.type, a.result, units)}
+                      </span>
+                    ) : a.type === 'label' ? (
                       <span className="drone-label">{a.title ?? a.text ?? 'Label'}</span>
                     ) : (
                       <span className="drone-pin-head">{a.type === 'issue' ? issueNo.get(a.id) : <MapPin size={12} />}</span>
@@ -448,7 +653,8 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
             )}
             {ready && cursor && (
               <div className="drone-readout small" aria-live="off">
-                X {cursor[0].toFixed(2)} · Y {cursor[2].toFixed(2)} · Elev {cursor[1].toFixed(2)} m
+                X {fmtLen(cursor[0], units)} · Y {fmtLen(cursor[2], units)} · Elev {fmtLen(cursor[1], units)}
+                {mdraft.length > 0 && (tool === 'distance' || tool === 'polyline') ? ` · segment ${fmtLen(Math.hypot(cursor[0] - mdraft[mdraft.length - 1][0], cursor[1] - mdraft[mdraft.length - 1][1], cursor[2] - mdraft[mdraft.length - 1][2]), units)}` : ''}
               </div>
             )}
           </div>
@@ -459,6 +665,14 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
             <button className={`tab ${tab === 'annotations' ? 'active' : ''}`} onClick={() => setTab('annotations')}>
               Annotations ({items.length})
             </button>
+            <button className={`tab ${tab === 'compare' ? 'active' : ''}`} onClick={() => setTab('compare')}>
+              Compare
+            </button>
+            {(overlayItems.length > 0 || overlays.data?.canManage) && (
+              <button className={`tab ${tab === 'overlays' ? 'active' : ''}`} onClick={() => setTab('overlays')}>
+                Overlays
+              </button>
+            )}
             <button className={`tab ${tab === 'dataset' ? 'active' : ''}`} onClick={() => setTab('dataset')}>
               Dataset
             </button>
@@ -470,6 +684,7 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
                   key={sel.id}
                   a={sel}
                   issueNo={issueNo.get(sel.id)}
+                  units={units}
                   members={members}
                   canEdit={canEdit(sel)}
                   canResolve={!!perms?.annotate && (canEdit(sel) || sel.assignee_id === user.id)}
@@ -480,19 +695,44 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
                   onUpdate={(c) => update(sel, c)}
                   onEdit={() => setEditing(sel)}
                   onDelete={() => remove(sel)}
-                  onGoTo={() => (sel.camera ? sceneRef.current?.setView(sel.camera) : sceneRef.current?.focus(sel.geometry.points[0]))}
+                  onGoTo={() => (sel.camera ? sceneRef.current?.setView(sel.camera) : sceneRef.current?.focus(labelAnchor(sel.type, sel.geometry.points)))}
                   onSaveView={() => sceneRef.current && update(sel, { camera: sceneRef.current.getView() }).then((ok) => ok && toast('Saved view updated.'))}
                   onMove={() => {
+                    selectTool('navigate');
                     setMoving(sel.id);
-                    setTool('navigate');
                   }}
                 />
               ) : (
-                <AnnotationList items={items} showResolved={showResolved} setShowResolved={setShowResolved} issueNo={issueNo} onSelect={(id) => {
+                <AnnotationList items={items} showResolved={showResolved} setShowResolved={setShowResolved} issueNo={issueNo}
+                onSelect={(id) => {
                   flown.current = null;
                   setSelected(id);
-                }} canAnnotate={!!perms?.annotate && ready} onStart={(t) => setTool(t)} />
+                }} canAnnotate={!!perms?.annotate && ready} onStart={(t) => selectTool(t)} units={units} />
               ))}
+            {tab === 'compare' && (
+              <ComparePanel
+                scene={ready ? sceneRef.current : null}
+                ready={ready}
+                datasetId={datasetId}
+                datasets={all.data?.items ?? []}
+                areas={items.filter((a) => a.type === 'area' || (a.type === 'volume' && a.result?.baseMode !== 'survey'))}
+                units={units}
+                canSave={!!perms?.measure}
+                onSaved={(a) => setAnn((l) => [...l, a])}
+              />
+            )}
+            {tab === 'overlays' && (
+              <OverlaysPanel
+                datasetId={datasetId}
+                items={overlayItems}
+                canManage={!!overlays.data?.canManage}
+                views={overlayViews}
+                setView={(id, v) => setOverlayViews((all) => ({ ...all, [id]: { ...all[id], ...v } }))}
+                units={units}
+                onAdd={() => setAlignModal({})}
+                onRealign={(o) => setAlignModal({ initial: o })}
+              />
+            )}
             {tab === 'dataset' && (
               <DatasetPanel
                 d={ds.data!}
@@ -527,7 +767,7 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
       {draft && <AnnotationModal type={draft.type} members={members} onClose={() => setDraft(null)} onSave={create} />}
       {editing && (
         <AnnotationModal
-          type={editing.type as AnnType}
+          type={editing.type}
           initial={editing}
           members={members}
           canChangeVisibility={editing.created_by === user.id}
@@ -545,6 +785,21 @@ export default function DroneViewer({ projectId, datasetId, members }: { project
         />
       )}
       {adding && <NewDatasetModal projectId={projectId} datasetId={datasetId} onClose={() => setAdding(false)} />}
+      {pendingMeasure && <MeasureModal type={pendingMeasure.type} points={pendingMeasure.points} scene={sceneRef.current} units={units} onClose={() => setPendingMeasure(null)} onSave={saveMeasure} />}
+      {alignModal && (
+        <AlignSourceModal
+          projectId={projectId}
+          initial={alignModal.initial}
+          onClose={() => setAlignModal(null)}
+          onNext={(src) => {
+            setAlignModal(null);
+            selectTool('align');
+            setAlign(src);
+            // Hide the overlay being re-aligned so the model is visible underneath.
+            if (src.overlayId) setOverlayViews((v) => ({ ...v, [src.overlayId!]: { ...v[src.overlayId!], visible: false } }));
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -585,7 +840,9 @@ function AnnotationList({
   onSelect,
   canAnnotate,
   onStart,
+  units,
 }: {
+  units: Units;
   items: Annotation[];
   showResolved: boolean;
   setShowResolved: (v: boolean) => void;
@@ -594,8 +851,8 @@ function AnnotationList({
   canAnnotate: boolean;
   onStart: (t: AnnType) => void;
 }) {
-  const [filter, setFilter] = useState<'all' | AnnType>('all');
-  const list = items.filter((a) => (showResolved || a.status === 'open') && (filter === 'all' || a.type === filter));
+  const [filter, setFilter] = useState<'all' | 'measure' | AnnType>('all');
+  const list = items.filter((a) => (showResolved || a.status === 'open') && (filter === 'all' || a.type === filter || (filter === 'measure' && isMeasure(a.type))));
   return (
     <div>
       <div className="row" style={{ padding: 8, gap: 6, flexWrap: 'wrap' }}>
@@ -604,6 +861,7 @@ function AnnotationList({
           <option value="issue">Issues</option>
           <option value="pin">Notes</option>
           <option value="label">Labels</option>
+          <option value="measure">Measurements</option>
         </select>
         <label className="row small" style={{ gap: 4 }}>
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Show resolved
@@ -635,6 +893,7 @@ function AnnotationList({
                   {a.title ?? a.text ?? TYPE_LABEL[a.type]}
                 </div>
                 <div className="small muted">
+                  {isMeasure(a.type) ? `${measureLabel(a.type, a.result, units)} · ` : ''}
                   {TYPE_LABEL[a.type]} · {a.created_by_name} · {timeAgo(a.created_at)}
                   {a.assignee_name ? ` · → ${a.assignee_name}` : ''}
                   {a.comment_count ? ` · ${a.comment_count} comment${a.comment_count === 1 ? '' : 's'}` : ''}
@@ -652,6 +911,7 @@ function AnnotationList({
 function AnnotationPanel({
   a,
   issueNo,
+  units,
   members,
   canEdit,
   canResolve,
@@ -668,6 +928,7 @@ function AnnotationPanel({
 }: {
   a: Annotation;
   issueNo?: number;
+  units: Units;
   members: ProjectDetail['members'];
   canEdit: boolean;
   canResolve: boolean;
@@ -716,6 +977,7 @@ function AnnotationPanel({
           </div>
         </div>
         {a.text && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{a.text}</p>}
+        {isMeasure(a.type) && <MeasureSummary type={a.type} r={a.result} units={units} />}
         {a.type === 'issue' && (
           <div className="form-grid">
             <Field label="Assigned to">
@@ -737,11 +999,13 @@ function AnnotationPanel({
             </Field>
           </div>
         )}
-        <div className="small muted">
-          Location: X {p[0].toFixed(2)}, Y {p[2].toFixed(2)}, elevation {p[1].toFixed(2)} m (model coordinates)
-        </div>
+        {!isMeasure(a.type) && (
+          <div className="small muted">
+            Location: X {fmtLen(p[0], units)}, Y {fmtLen(p[2], units)}, elevation {fmtLen(p[1], units)} (model coordinates)
+          </div>
+        )}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {canResolve && (
+          {canResolve && !isMeasure(a.type) && (
             <button className="btn btn-sm" onClick={() => void onUpdate({ status: a.status === 'open' ? 'resolved' : 'open' })}>
               {a.status === 'open' ? 'Mark resolved' : 'Reopen'}
             </button>
@@ -751,9 +1015,11 @@ function AnnotationPanel({
               <button className="btn btn-sm" onClick={onEdit}>
                 Edit
               </button>
-              <button className="btn btn-sm" onClick={onMove} title="Pick a new location on the model">
-                <Move size={14} /> Move
-              </button>
+              {!isMeasure(a.type) && (
+                <button className="btn btn-sm" onClick={onMove} title="Pick a new location on the model">
+                  <Move size={14} /> Move
+                </button>
+              )}
               <button className="btn btn-sm" onClick={onSaveView} title="Save the current camera position as this annotation's view">
                 <Camera size={14} /> Save view
               </button>
@@ -853,7 +1119,7 @@ interface AnnForm {
   dueDate: string;
 }
 
-function AnnotationModal({ type, initial, members, canChangeVisibility = true, onClose, onSave }: { type: AnnType; initial?: Annotation; members: ProjectDetail['members']; canChangeVisibility?: boolean; onClose: () => void; onSave: (v: AnnForm) => Promise<void> | void }) {
+function AnnotationModal({ type, initial, members, canChangeVisibility = true, onClose, onSave }: { type: string; initial?: Annotation; members: ProjectDetail['members']; canChangeVisibility?: boolean; onClose: () => void; onSave: (v: AnnForm) => Promise<void> | void }) {
   const [v, setV] = useState<AnnForm>({
     title: initial?.title ?? '',
     text: initial?.text ?? '',

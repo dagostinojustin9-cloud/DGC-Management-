@@ -459,3 +459,14 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
 .drone-loading { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; color: var(--text); background: color-mix(in srgb, var(--surface) 55%, transparent); font-size: 13px; }
 .drone-readout { position: absolute; left: 10px; bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px 8px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .drone-list-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 600; }
+.drone-measure { position: absolute; left: 0; top: 0; transform: translate(-50%, -130%); white-space: nowrap; background: var(--surface); color: var(--text); padding: 2px 7px; border-radius: 3px; border: 1px solid; border-left-width: 3px; font-size: 12px; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-1); }
+.drone-pin:has(.drone-measure)::after { display: none; }
+.drone-pin.selected .drone-measure { outline: 2px solid var(--brand); }
+.overlay-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.overlay-card input[type=range] { width: 90px; }
+.align-page { max-height: 62vh; overflow: auto; border: 1px solid var(--border); background: #8a8f96; padding: 8px; }
+.align-crop { position: absolute; border: 2px dashed var(--brand); background: rgba(122, 22, 40, .08); pointer-events: none; }
+.align-pt { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; color: #fff; font: 700 11px/22px var(--font-sans, inherit); text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); pointer-events: none; }
+.align-pt.a { background: #c0392b; }
+.align-pt.b { background: #1f5fbf; }
+.drone-pins.passive .drone-pin { pointer-events: none; }

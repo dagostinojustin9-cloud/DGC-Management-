@@ -257,7 +257,16 @@ export async function verifyFileToken(env: Env, token: string): Promise<{ fileId
   const [fileId, userId, expStr, disp, sigB64] = parts;
   const exp = parseInt(expStr, 10);
   if (!Number.isFinite(exp) || exp < Date.now() / 1000) return null;
-  const sig = Uint8Array.from(atob(sigB64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((sigB64.length + 3) % 4)), (c) => c.charCodeAt(0));
+  // HMAC-SHA256 is 32 bytes = 43 base64url characters. Only the canonical encoding is accepted
+  // (the last character carries 4 bits, so non-canonical variants would otherwise decode equally).
+  if (!/^[A-Za-z0-9_-]{43}$/.test(sigB64)) return null;
+  let sig: Uint8Array;
+  try {
+    sig = Uint8Array.from(atob(sigB64.replace(/-/g, '+').replace(/_/g, '/') + '='), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  if (b64url(sig) !== sigB64) return null;
   const ok = await crypto.subtle.verify('HMAC', await hmacKey(env), sig, new TextEncoder().encode(`${fileId}.${userId}.${expStr}.${disp}`));
   return ok ? { fileId, userId, disposition: disp === 'i' ? 'inline' : 'attachment' } : null;
 }

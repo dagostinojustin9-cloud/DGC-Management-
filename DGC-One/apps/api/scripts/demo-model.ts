@@ -45,8 +45,13 @@ const fbm = (x: number, y: number, s = 0) => vnoise(x, y, s) * 0.5 + vnoise(x * 
 
 // ------------------------------------------------------------------ site definition
 type Survey = 1 | 2;
-const PIT = { x0: 70, x1: 130, z0: 50, z1: 90, floor: 0.4 }; // building pad excavation
-const SLAB = { x0: 72, x1: 104, z0: 52, z1: 88 }; // poured by survey 2
+// Building footprint matches the demo foundation plan (S-101): 120 ft x 80 ft, grid A-F / 1-4.
+const FTM = 0.3048;
+const BLDG = { x: 76, z: 58 }; // grid A-1 in model metres (x east, z south)
+const GX = [0, 24, 48, 72, 96, 120].map((f) => f * FTM); // grid lines A-F
+const GZ = [0, 26, 54, 80].map((f) => f * FTM); // grid lines 1-4
+const PIT = { x0: BLDG.x - 6, x1: BLDG.x + GX[5] + 6, z0: BLDG.z - 6, z1: BLDG.z + GZ[3] + 6, floor: 0.4 }; // excavation incl. working space
+const SLAB = { x0: BLDG.x - 0.3, x1: BLDG.x + GX[3], z0: BLDG.z - 0.3, z1: BLDG.z + GZ[3] + 0.3 }; // grid A-D poured by survey 2
 const ROAD: [number, number][] = [[0, 118], [40, 112], [62, 100], [72, 92]]; // haul road centreline
 const PARK = { x0: 6, x1: 46, z0: 124, z1: 146 };
 const TRAILER = { x: 22, z: 103, w: 14, d: 3.6, h: 3.2 };
@@ -77,7 +82,7 @@ function height(x: number, z: number, s: Survey) {
   // Excavation with 1.5:1 side slopes; survey 1 is ~70 % dug (east part still shallower).
   const d = distRect(x, z, PIT);
   let floor = PIT.floor + d / 1.5;
-  if (s === 1 && x > 112) floor = Math.max(floor, PIT.floor + 1.4 + (x - 112) * 0.05);
+  if (s === 1 && x > 105) floor = Math.max(floor, PIT.floor + 1.4 + (x - 105) * 0.05);
   h = Math.min(h, floor);
   if (s === 2 && distRect(x, z, SLAB) === 0) h = PIT.floor + 0.15; // slab on grade
   // Haul road: graded to a smooth ramp into the pit.
@@ -114,10 +119,10 @@ function color(x: number, z: number, s: Survey): RGB {
   if (pd === 0) c = mix(DIRT_DARK, [92, 72, 52], n);
   if (s === 2 && distRect(x, z, SLAB) === 0) {
     c = mix(CONCRETE, [178, 176, 170], fbm(x / 3, z / 3, 4));
-    if (Math.abs(((x - 72) % 8)) < 0.12 || Math.abs(((z - 52) % 9)) < 0.12) c = [150, 148, 142]; // saw cuts
+    if (GX.some((g) => Math.abs(x - BLDG.x - g) < 0.1) || GZ.some((g) => Math.abs(z - BLDG.z - g) < 0.1)) c = [150, 148, 142]; // saw cuts on grid lines
   }
   // standing water in the NE corner of the pit in survey 2
-  if (s === 2 && x > 120 && z < 58 && pd === 0 && fbm(x / 3, z / 3, 9) > 0.45) c = [70, 86, 92];
+  if (s === 2 && x > PIT.x1 - 9 && z < PIT.z0 + 7 && pd === 0 && fbm(x / 3, z / 3, 9) > 0.45) c = [70, 86, 92];
   const rd = roadDist(x, z);
   if (rd < 4) c = mix(GRAVEL, c, Math.max(0, (rd - 3) / 1) * 1);
   if (rd < 3.5 && Math.abs(rd - 1.6) < 0.35) c = mix(c, [120, 112, 100], 0.6); // tyre tracks
@@ -139,7 +144,7 @@ function color(x: number, z: number, s: Survey): RGB {
 
 function columns(): [number, number][] {
   const out: [number, number][] = [];
-  for (let x = 72; x <= 104; x += 8) for (let z = 52; z <= 88; z += 9) out.push([x, z]);
+  for (const gx of GX.slice(0, 4)) for (const gz of GZ) out.push([BLDG.x + gx, BLDG.z + gz]);
   return out;
 }
 
@@ -254,7 +259,7 @@ function propsMesh(s: Survey): Mesh {
   for (const [i, c] of ([[0, [200, 200, 200]], [2, [40, 40, 44]], [3, [150, 30, 30]]] as [number, RGB][])) box(m, PARK.x0 + 1.4 + i * 2.8, g(PARK.x0 + 1.4 + i * 2.8, PARK.z0 + 3.5) + 0.3, PARK.z0 + 3.5, 1.9, 1.6, 5.4, c);
   if (s === 1) {
     // Excavator loading at the east end of the pit
-    const ex = 116, ez = 70, y = g(ex, ez);
+    const ex = 111, ez = 70, y = g(ex, ez);
     box(m, ex, y, ez, 3.4, 1.0, 4.6, [40, 40, 40]); // tracks
     box(m, ex, y + 1.0, ez, 3.0, 1.2, 3.6, [222, 170, 30], 0.5); // house
     box(m, ex - 0.6, y + 2.2, ez + 0.6, 1.0, 1.4, 1.2, [222, 170, 30], 0.5); // cab
@@ -265,9 +270,9 @@ function propsMesh(s: Survey): Mesh {
   } else {
     for (const [cx, cz] of columns()) box(m, cx, PIT.floor + 0.15, cz, 0.3, 4.3, 0.3, [70, 72, 80]);
     // Concrete pump + truck at slab edge
-    box(m, 110, g(110, 66), 66, 2.5, 3.2, 9, [230, 230, 230], 0.1);
+    box(m, 127, g(127, 70), 70, 2.5, 3.2, 9, [230, 230, 230], 0.1);
     // Rebar bundles staged on the pad
-    for (let k = 0; k < 4; k++) box(m, 118 + k * 1.2, PIT.floor + 0.05, 80, 0.8, 0.4, 6, [120, 70, 50]);
+    for (let k = 0; k < 4; k++) box(m, 108 + k * 1.2, PIT.floor + 0.05, 80, 0.8, 0.4, 6, [120, 70, 50]);
   }
   return m;
 }
@@ -363,6 +368,7 @@ const datasets = [
   { id: 'dds_demo_s2', survey: 2 as Survey, name: 'Week 10 — Slab and first steel (Demo)', daysAgo: 3 },
 ];
 
+sql.push(`DELETE FROM drone_overlays WHERE project_id = '${PROJECT}';`);
 sql.push(`DELETE FROM annotation_3d_comments WHERE annotation_id IN (SELECT id FROM annotations_3d WHERE project_id = '${PROJECT}');`);
 sql.push(`DELETE FROM annotations_3d WHERE project_id = '${PROJECT}';`);
 sql.push(`DELETE FROM drone_assets WHERE dataset_id IN (SELECT id FROM drone_datasets WHERE project_id = '${PROJECT}');`);
@@ -409,12 +415,22 @@ const ann = (id: string, type: string, x: number, z: number, extra: Record<strin
     title: extra.title ?? null, text: extra.text ?? null, color: extra.color ?? '#c0392b', visibility: 'shared', status: extra.status ?? 'open',
     assignee_id: extra.assignee ?? null, due_date: extra.due ?? null, created_by: extra.by ?? 'usr_demo_super', created_at: ago(2), updated_by: extra.by ?? 'usr_demo_super', updated_at: ago(2),
   });
-ann('a3d_demo_1', 'issue', 125, 54, { title: 'Standing water in NE corner of pad', text: 'Ponding after Tuesday rain. Set a sump pump before the next pour and check subgrade compaction.', assignee: 'usr_demo_super', due: day(-2), by: 'usr_demo_pm' });
-ann('a3d_demo_2', 'pin', 119.8, 80, { title: 'Rebar staging', text: 'Grade 60 #5 bars for the east half of the slab. Keep off the vapour barrier.', color: '#1f5fbf' });
+ann('a3d_demo_1', 'issue', 114, 55, { title: 'Standing water in NE corner of pad', text: 'Ponding after Tuesday rain. Set a sump pump before the next pour and check subgrade compaction.', assignee: 'usr_demo_super', due: day(-2), by: 'usr_demo_pm' });
+ann('a3d_demo_2', 'pin', 109.8, 80, { title: 'Rebar staging', text: 'Grade 60 #5 bars for the east half of the slab. Keep off the vapour barrier.', color: '#1f5fbf' });
 ann('a3d_demo_3', 'label', 168, 118, { title: 'Topsoil stockpile — do not remove', text: 'Reserved for final landscaping (Spec 32 91 13).', color: '#1f7a3a', by: 'usr_demo_drone' });
-ann('a3d_demo_4', 'issue', 104, 70, { title: 'Column C-5 anchor bolts', text: 'Verify projection on the east line before steel erection resumes.', assignee: 'usr_demo_pm', status: 'resolved', by: 'usr_demo_super' });
+ann('a3d_demo_4', 'issue', BLDG.x + GX[3], BLDG.z + GZ[1], { title: 'Column D-2 anchor bolts', text: 'Verify bolt projection on grid line D before steel erection resumes.', assignee: 'usr_demo_pm', status: 'resolved', by: 'usr_demo_super' });
 ins('annotation_3d_comments', { id: 'a3c_demo_1', annotation_id: 'a3d_demo_1', body: 'Pump is on site. Will run it tonight.', created_by: 'usr_demo_super', created_at: ago(1) });
 ins('annotation_3d_comments', { id: 'a3c_demo_2', annotation_id: 'a3d_demo_4', body: 'Surveyor checked all bolts, within tolerance.', created_by: 'usr_demo_super', created_at: ago(1) });
+
+// Foundation plan (S-101, rev 0) draped over both surveys. Page points → model metres:
+// grid A-1 is at page (560, 420) and 1 ft = 9 pt in the demo drawings (see demo-drawings.ts).
+const S = FTM / 9;
+for (const d of datasets)
+  ins('drone_overlays', {
+    id: `dov_demo_${d.survey}`, project_id: PROJECT, dataset_id: d.id, revision_id: 'rev_demo_s101_0', name: 'S-101 Foundation Plan',
+    transform: JSON.stringify({ a: S, b: 0, tx: BLDG.x - 560 * S, tz: BLDG.z - 420 * S }), crop: JSON.stringify([380, 240, 1720, 1280]), opacity: 0.8,
+    created_by: 'usr_demo_pm', created_at: ago(d.daysAgo), updated_at: ago(d.daysAgo),
+  });
 
 writeFileSync(join(OUT, 'drone.sql'), sql.join('\n') + '\n');
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--file', join(OUT, 'drone.sql')], { stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });

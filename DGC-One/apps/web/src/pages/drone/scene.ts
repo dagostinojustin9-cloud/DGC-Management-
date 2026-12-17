@@ -49,6 +49,10 @@ export class SiteScene {
   readonly root = new THREE.Group();
   /** Lines, markers and other helpers drawn in the model frame. */
   readonly helpers = new THREE.Group();
+  /** Draped drawings and comparison heat maps, in the model frame. */
+  readonly overlays = new THREE.Group();
+  /** A second survey loaded for comparison (hidden). */
+  compareGroup: THREE.Group | null = null;
   bounds = new THREE.Box3();
   onRender: (() => void) | null = null;
   private dirty = true;
@@ -70,6 +74,7 @@ export class SiteScene {
     this.scene.add(sun);
     this.scene.add(this.root);
     this.root.add(this.helpers);
+    this.root.add(this.overlays);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.15;
@@ -120,6 +125,38 @@ export class SiteScene {
   }
 
   // ------------------------------------------------------------------ loading
+
+  /** Loaded survey content (what measurements and picking work against). */
+  content(): THREE.Object3D[] {
+    return this.root.children.filter((o) => o !== this.helpers && o !== this.overlays && o !== this.compareGroup);
+  }
+
+  /** Loads another survey's model, hidden, in the same frame, for surface comparison. */
+  async loadCompare(assets: SceneAsset[], onProgress: (loaded: number, total: number) => void) {
+    this.clearCompare();
+    const g = new THREE.Group();
+    g.visible = false;
+    const models = assets.filter((a) => (a.kind === 'model' || a.kind === 'pointcloud') && isViewable(a));
+    if (!models.length) throw new Error('The other dataset has no 3D model that can be displayed.');
+    const total = models.reduce((s, a) => s + a.size_bytes, 0) || 1;
+    for (const a of models) {
+      const obj = await this.loadAsset(a, (n) => onProgress(n, total));
+      if (a.metadata?.up === 'z') obj.rotation.x = -Math.PI / 2;
+      g.add(obj);
+    }
+    if (this.disposed) return g;
+    this.compareGroup = g;
+    this.root.add(g);
+    g.updateMatrixWorld(true);
+    return g;
+  }
+
+  clearCompare() {
+    if (!this.compareGroup) return;
+    this.root.remove(this.compareGroup);
+    disposeTree(this.compareGroup);
+    this.compareGroup = null;
+  }
 
   async load(assets: SceneAsset[], onProgress: (loaded: number, total: number) => void) {
     const models = assets.filter((a) => (a.kind === 'model' || a.kind === 'pointcloud') && isViewable(a));
@@ -262,8 +299,7 @@ export class SiteScene {
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     this.raycaster.params.Points = { threshold: this.radius() / 800 };
-    const targets = this.root.children.filter((o) => o !== this.helpers);
-    const hit = this.raycaster.intersectObjects(targets, true)[0];
+    const hit = this.raycaster.intersectObjects(this.content(), true)[0];
     if (!hit) return null;
     let normal: Vec3 | undefined;
     if (hit.face) {
@@ -296,16 +332,22 @@ export class SiteScene {
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.controls.dispose();
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mat of mats) {
-        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
-        mat.dispose();
-      }
-    });
+    disposeTree(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+export function disposeTree(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+    for (const mat of mats) {
+      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+      const u = (mat as THREE.ShaderMaterial).uniforms;
+      if (u) for (const x of Object.values(u)) if (x.value instanceof THREE.Texture) x.value.dispose();
+      mat.dispose();
+    }
+  });
 }
