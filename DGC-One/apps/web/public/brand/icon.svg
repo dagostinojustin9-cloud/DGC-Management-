@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- PLACEHOLDER MARK. Replace with the official D'Agostino General Contractors logo (see docs/BRANDING.md). -->
+  <rect width="512" height="512" rx="56" fill="#6B1A26"/>
+  <rect x="40" y="40" width="432" height="432" rx="28" fill="none" stroke="#FFFFFF" stroke-opacity=".22" stroke-width="6"/>
+  <text x="256" y="300" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="172" letter-spacing="-4" fill="#FFFFFF">DGC</text>
+  <rect x="136" y="336" width="240" height="8" fill="#FFFFFF" fill-opacity=".85"/>
+</svg>

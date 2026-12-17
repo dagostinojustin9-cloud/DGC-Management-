@@ -1,0 +1,54 @@
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { Layout } from './components/Layout';
+import { Loading } from './components/ui';
+import { useAuth } from './lib/auth';
+import { ForcedPasswordPage, LoginPage, MfaEnrollRequiredPage, MfaVerifyPage } from './pages/Auth';
+import { DashboardPage } from './pages/Dashboard';
+
+const ProjectsPage = lazy(() => import('./pages/projects/ProjectsPage'));
+const ProjectPage = lazy(() => import('./pages/projects/ProjectPage'));
+const AdminPage = lazy(() => import('./pages/admin/AdminPage'));
+const AccountPage = lazy(() => import('./pages/Account'));
+const SearchPage = lazy(() => import('./pages/Search'));
+
+function NotFound() {
+  return (
+    <div className="page">
+      <h1>Page not found</h1>
+      <p className="muted">The page you requested does not exist or you do not have access to it.</p>
+    </div>
+  );
+}
+
+export function App() {
+  const { me, loading } = useAuth();
+  if (loading) return <Loading />;
+  if (!me) {
+    return (
+      <Routes>
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
+  }
+  if (me.mfaPending) return <MfaVerifyPage />;
+  if (me.mfaEnrollmentRequired) return <MfaEnrollRequiredPage />;
+  if (me.mustChangePassword) return <ForcedPasswordPage />;
+
+  return (
+    <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route element={<Layout />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:id/*" element={<ProjectPage />} />
+          <Route path="admin/*" element={<AdminPage />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="search" element={<SearchPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
