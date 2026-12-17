@@ -4,6 +4,8 @@ import {
   Bell,
   Building2,
   LayoutDashboard,
+  FileText,
+  Users,
   LogOut,
   Menu,
   Moon,
@@ -35,6 +37,8 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view', section: 'Overview' },
   { to: '/projects', label: 'Projects', icon: Building2, section: 'Overview' },
+  { to: '/documents', label: 'Documents', icon: FileText, perm: 'documents.view', section: 'Overview' },
+  { to: '/employees', label: 'Employees', icon: Users, perm: 'employees.view', section: 'Company' },
   {
     to: '/admin',
     label: 'Administration',

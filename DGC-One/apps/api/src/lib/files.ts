@@ -287,8 +287,11 @@ export async function serveObject(
   // Never let an uploaded file run as a page on our origin.
   // (PDFs are exempt so the browser's built-in viewer can display them.)
   if (opts.contentType !== 'application/pdf') {
-    headers.set('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    headers.set('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'");
+  } else {
+    headers.set('Content-Security-Policy', "frame-ancestors 'self'");
   }
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Cache-Control', `private, max-age=${opts.cacheSeconds ?? 300}`);
   headers.set('ETag', obj.httpEtag);
   const encoded = encodeURIComponent(opts.filename);

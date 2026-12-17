@@ -111,7 +111,7 @@ documentRoutes.get('/', async (c) => {
     if (!perms.has('documents.view')) throw new HttpError(403, 'You do not have permission to view documents.');
     where.push(projectId ? 'd.project_id = ?' : 'd.project_id IS NULL');
     if (projectId) binds.push(projectId);
-    if (!q && !expiring) {
+    if (!q && !expiring && !c.req.query('status')) {
       where.push(folderId ? 'd.folder_id = ?' : 'd.folder_id IS NULL');
       if (folderId) binds.push(folderId);
     }
@@ -130,6 +130,11 @@ documentRoutes.get('/', async (c) => {
   if (expiring) {
     where.push("d.expires_on IS NOT NULL AND d.expires_on <= date('now', '+60 days')");
   }
+  const status = c.req.query('status');
+  if (status && ['draft', 'pending_approval', 'approved', 'rejected'].includes(status)) {
+    where.push('d.status = ?');
+    binds.push(status);
+  }
 
   const sql = `FROM documents d
       LEFT JOIN document_versions v ON v.id = d.current_version_id
@@ -147,7 +152,7 @@ documentRoutes.get('/', async (c) => {
     c.env.DB.prepare(`SELECT COUNT(*) AS n ${sql}`).bind(...binds),
   ]);
   let folders: unknown[] = [];
-  if (c.req.query('scope') !== 'all' && !q && !expiring) {
+  if (c.req.query('scope') !== 'all' && !q && !expiring && !status) {
     const fr = await c.env.DB.prepare(
       `SELECT id, name, parent_id, (SELECT COUNT(*) FROM documents x WHERE x.folder_id = df.id AND x.deleted_at IS NULL) AS doc_count
          FROM document_folders df WHERE ${projectId ? 'project_id = ?' : 'project_id IS NULL'} AND ${folderId ? 'parent_id = ?' : 'parent_id IS NULL'}

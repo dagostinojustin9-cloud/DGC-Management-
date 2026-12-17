@@ -104,7 +104,7 @@ dashboardRoutes.get('/', async (c) => {
   const approvals: { kind: string; label: string; count: number; link: string }[] = [];
   if (user.permissions.has('documents.view')) {
     const n = await pendingDocumentApprovals(db, user);
-    if (n) approvals.push({ kind: 'documents', label: 'Documents awaiting approval', count: n, link: '/documents?status=pending_approval' });
+    if (n) approvals.push({ kind: 'documents', label: 'Documents awaiting approval', count: n, link: '/documents/view/approval' });
   }
 
   return c.json({

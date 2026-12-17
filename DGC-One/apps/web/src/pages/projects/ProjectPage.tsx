@@ -1,7 +1,7 @@
 import { PROJECT_ROLES, PROJECT_STATUS_LABELS, type Permission, type ProjectStatus } from '@dgc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArchiveRestore, Pencil, Trash2, UserPlus } from 'lucide-react';
-import { useState, type ComponentType } from 'react';
+import { Suspense, useState } from 'react';
 import { Link, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import { del, get, patch, post, put } from '../../lib/api';
 import { useUser } from '../../lib/auth';
@@ -10,6 +10,7 @@ import { Badge, DemoBadge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, P
 import { ProjectFormModal, usePeople } from './ProjectForm';
 import { statusTone } from './ProjectsPage';
 import { ScheduleTab, type Milestone } from './Schedule';
+import { PROJECT_TABS } from './tabs';
 
 export interface ProjectDetail {
   project: {
@@ -45,14 +46,6 @@ export interface ProjectDetail {
   access: { projectRole: string | null; member: boolean; permissions: Permission[] };
 }
 
-/** Additional project tabs contributed by later modules (drawings, documents, drone maps…). */
-export interface ProjectTab {
-  path: string;
-  label: string;
-  perm?: Permission;
-  component: ComponentType<{ data: ProjectDetail }>;
-}
-export const PROJECT_TABS: ProjectTab[] = [];
 
 function Overview({ data }: { data: ProjectDetail }) {
   const p = data.project;
@@ -435,7 +428,7 @@ export default function ProjectPage() {
         <Route path="team" element={<Team data={data} />} />
         <Route path="activity" element={<ActivityTab data={data} />} />
         {tabs.map((t) => (
-          <Route key={t.path} path={`${t.path}/*`} element={<t.component data={data} />} />
+          <Route key={t.path} path={`${t.path}/*`} element={<Suspense fallback={<Loading />}><t.component data={data} /></Suspense>} />
         ))}
       </Routes>
       {editing && (
@@ -462,7 +455,9 @@ export default function ProjectPage() {
           }}
           onClose={() => setEditing(false)}
           onSubmit={async (v) => {
-            await patch(`/api/projects/${p.id}`, v);
+            // An archived project keeps its status; restoring is a separate action.
+            const { status, ...rest } = v;
+            await patch(`/api/projects/${p.id}`, p.status === 'archived' ? rest : { ...rest, status });
             qc.invalidateQueries({ queryKey: ['project', id] });
             qc.invalidateQueries({ queryKey: ['projects'] });
             qc.invalidateQueries({ queryKey: ['dashboard'] });

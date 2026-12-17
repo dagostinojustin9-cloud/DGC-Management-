@@ -1,0 +1,15 @@
+import type { Permission } from '@dgc/shared';
+import { lazy, type ComponentType } from 'react';
+import type { ProjectDetail } from './ProjectPage';
+
+/** Project tabs contributed by modules (documents, drawings, drone maps…). Loaded on demand. */
+export interface ProjectTab {
+  path: string;
+  label: string;
+  perm?: Permission;
+  component: ComponentType<{ data: ProjectDetail }>;
+}
+
+export const PROJECT_TABS: ProjectTab[] = [
+  { path: 'documents', label: 'Documents', perm: 'documents.view', component: lazy(() => import('../documents/ProjectDocumentsTab')) },
+];
