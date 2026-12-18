@@ -16,6 +16,7 @@
     "db:seed:messages:local": "tsx scripts/demo-messages.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@dgc/shared": "*",
     "hono": "^4.7.0",
     "zod": "^3.24.0"

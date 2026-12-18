@@ -460,6 +460,10 @@ const SETTING_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'security.session_idle_minutes': z.number().int().min(15).max(1440),
   'ai.enabled': z.boolean(),
   'ai.allow_external_provider': z.boolean(),
+  'ai.provider': z.enum(['openai', 'anthropic', 'openai_compatible']),
+  'ai.model': z.string().trim().max(100).regex(/^[A-Za-z0-9._:\-\/]*$/, 'Letters, digits and . _ : - / only'),
+  'ai.base_url': z.string().trim().max(300).refine((u) => u === '' || /^https?:\/\/[^\s]+$/.test(u), 'Must be a web address'),
+  'ai.daily_limit': z.number().int().min(1).max(1000),
   'weather.enabled': z.boolean(),
 };
 
@@ -579,6 +583,7 @@ adminRoutes.get('/delivery', async (c) => {
       TWILIO_ACCOUNT_SID: !!c.env.TWILIO_ACCOUNT_SID,
       TWILIO_AUTH_TOKEN: !!c.env.TWILIO_AUTH_TOKEN,
       NOTIFY_WEBHOOK_SECRET: !!c.env.NOTIFY_WEBHOOK_SECRET,
+      AI_PROVIDER_API_KEY: !!c.env.AI_PROVIDER_API_KEY,
     },
     lastWeek: counts.results,
   });

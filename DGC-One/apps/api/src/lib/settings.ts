@@ -27,6 +27,14 @@ export const DEFAULT_SETTINGS = {
   'security.session_idle_minutes': 720,
   'ai.enabled': false,
   'ai.allow_external_provider': false,
+  /** Assistant provider: OpenAI (ChatGPT), Anthropic (Claude) or any OpenAI-compatible service (Azure OpenAI, a local model). */
+  'ai.provider': 'openai' as 'openai' | 'anthropic' | 'openai_compatible',
+  /** Model name; blank = provider default. */
+  'ai.model': '',
+  /** Base address for OpenAI-compatible services (and an optional proxy for the others). */
+  'ai.base_url': '',
+  /** Assistant questions each person may ask per day. */
+  'ai.daily_limit': 50,
   'weather.enabled': true,
 } as const;
 

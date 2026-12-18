@@ -4,12 +4,14 @@ import { get, patch, post, put } from '../../lib/api';
 import { Field, Loading, Panel, errMsg, useToast } from '../../components/ui';
 import { useRoles } from './Users';
 import { DeliverySettings } from './Delivery';
+import { AiSettings } from './AiSettings';
 
 type S = Record<string, unknown>;
 
 export function SettingsPage() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => get<{ settings: S }>('/api/admin/settings') });
   const roles = useRoles();
+  const secrets = useQuery({ queryKey: ['delivery-status'], queryFn: () => get<{ secrets: Record<string, boolean> }>('/api/admin/delivery') });
   const [s, setS] = useState<S | null>(null);
   const toast = useToast();
   const qc = useQueryClient();
@@ -93,14 +95,7 @@ export function SettingsPage() {
           ))}
         </div>
       </Panel>
-      <Panel title="AI features" footer={<button className="btn btn-primary" onClick={() => save(['ai.enabled', 'ai.allow_external_provider'])}>Save</button>}>
-        <p className="small muted">
-          AI summaries are off by default. Confidential company information is never sent to an external AI service unless both options below are enabled by an authorized administrator.
-        </p>
-        <label className="checkbox"><input type="checkbox" checked={!!s['ai.enabled']} onChange={(e) => setS({ ...s, 'ai.enabled': e.target.checked })} /> Enable AI-assisted summaries</label>
-        <br />
-        <label className="checkbox"><input type="checkbox" checked={!!s['ai.allow_external_provider']} onChange={(e) => setS({ ...s, 'ai.allow_external_provider': e.target.checked })} /> Company authorizes sending project data to the configured external AI provider</label>
-      </Panel>
+      <AiSettings s={s} setS={setS} save={save} keyConfigured={!!secrets.data?.secrets.AI_PROVIDER_API_KEY} />
     </div>
   );
 }

@@ -14,6 +14,7 @@ const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
 const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage'));
 const PendingRevisionsPage = lazy(() => import('./pages/drawings/DrawingsTab').then((m) => ({ default: m.PendingRevisionsPage })));
 const SearchPage = lazy(() => import('./pages/Search'));
+const AssistantPage = lazy(() => import('./pages/assistant/AssistantPage'));
 const EquipmentPage = lazy(() => import('./pages/equipment/EquipmentPage'));
 const SchedulePage = lazy(() => import('./pages/workforce/SchedulePage'));
 const TimesheetsPage = lazy(() => import('./pages/workforce/TimesheetsPage'));
@@ -62,6 +63,7 @@ export function App() {
           <Route path="safety/*" element={<SafetyPage />} />
           <Route path="daily-reports" element={<DailyReportsPage />} />
           <Route path="messages/*" element={<MessagesPage />} />
+          <Route path="assistant" element={<AssistantPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="*" element={<NotFound />} />

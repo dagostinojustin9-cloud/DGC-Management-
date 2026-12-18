@@ -13,6 +13,7 @@ import { workforceRoutes } from './workforce';
 import { dailyReportRoutes } from './dailyReports';
 import { safetyRoutes } from './safety';
 import { authorizeChatRoom, messageRoutes } from './messages';
+import { aiRoutes } from './ai';
 
 /** Feature modules are registered here as each development phase is completed. */
 export function registerModuleRoutes(api: Hono<AppEnv>) {
@@ -31,5 +32,6 @@ export function registerModuleRoutes(api: Hono<AppEnv>) {
   api.route('/safety', safetyRoutes);
   api.route('/messages', messageRoutes);
   registerRoom('chat', authorizeChatRoom);
+  api.route('/ai', aiRoutes);
   api.route('/collab', collabRoutes);
 }

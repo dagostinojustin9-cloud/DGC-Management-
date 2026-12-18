@@ -21,6 +21,7 @@ import {
   Sun,
   UserCircle,
   type LucideIcon,
+  Sparkles,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -46,6 +47,7 @@ export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view', section: 'Projects' },
   { to: '/projects', label: 'Projects', icon: Building2, section: 'Projects' },
   { to: '/messages', label: 'Messages', icon: MessageSquare, perm: 'messages.use', section: 'Projects', badge: 'messages' },
+  { to: '/assistant', label: 'Assistant', icon: Sparkles, perm: 'ai.use', section: 'Projects' },
   { to: '/documents', label: 'Documents', icon: FileText, perm: 'documents.view', section: 'Projects' },
   { to: '/daily-reports', label: 'Daily Reports', icon: ClipboardList, perm: 'daily_reports.view', section: 'Projects' },
   { to: '/safety', label: 'Safety', icon: HardHat, anyPerm: ['safety.view', 'safety.submit'], section: 'Field' },
