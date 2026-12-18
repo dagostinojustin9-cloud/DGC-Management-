@@ -12,7 +12,8 @@
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "db:seed:drawings:local": "tsx scripts/demo-drawings.ts",
     "db:seed:drone:local": "tsx scripts/demo-model.ts",
-    "db:seed:fieldops:local": "tsx scripts/demo-fieldops.ts"
+    "db:seed:fieldops:local": "tsx scripts/demo-fieldops.ts",
+    "db:seed:messages:local": "tsx scripts/demo-messages.ts"
   },
   "dependencies": {
     "@dgc/shared": "*",

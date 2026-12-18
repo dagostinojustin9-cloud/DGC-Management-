@@ -317,7 +317,7 @@ drawingRoutes.post('/projects/:projectId/publish', async (c) => {
   // Carry forward shared open markups when a revision is made current immediately.
   if (makeCurrent) for (const cr of created) if (!cr.newSheet) await carryForward(db, cr.sheetId, cr.revisionId, user.id);
   for (const cr of created) notifyRoom(c, `sheet:${cr.sheetId}`, { type: 'revisions.changed', sheetId: cr.sheetId });
-  return c.json({ created, status: makeCurrent ? 'current' : 'pending' }, 201);
+  return c.json({ created, setId, status: makeCurrent ? 'current' : 'pending' }, 201);
 });
 
 function guessDiscipline(num: string): (typeof DISCIPLINES)[number] {

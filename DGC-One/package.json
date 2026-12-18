@@ -11,7 +11,7 @@
     "dev:api": "npm --workspace @dgc/api run dev",
     "dev:web": "npm --workspace @dgc/web run dev",
     "db:migrate:local": "npm --workspace @dgc/api run db:migrate:local",
-    "db:seed:local": "npm --workspace @dgc/api run db:seed:local && npm --workspace @dgc/api run db:seed:drawings:local && npm --workspace @dgc/api run db:seed:drone:local && npm --workspace @dgc/api run db:seed:fieldops:local",
+    "db:seed:local": "npm --workspace @dgc/api run db:seed:local && npm --workspace @dgc/api run db:seed:drawings:local && npm --workspace @dgc/api run db:seed:drone:local && npm --workspace @dgc/api run db:seed:fieldops:local && npm --workspace @dgc/api run db:seed:messages:local",
     "build": "npm --workspace @dgc/web run build",
     "typecheck": "npm --workspaces --if-present run typecheck",
     "test": "npm --workspaces --if-present run test"

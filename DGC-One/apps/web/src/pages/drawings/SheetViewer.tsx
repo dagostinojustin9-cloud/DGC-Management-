@@ -133,9 +133,16 @@ interface Props {
   projectId: string;
   sheetId: string;
   sheets: SheetSummary[];
+  /** When opened from a drawing document, the pages of that document (sheets is already filtered to them). */
+  doc?: { key: string; name: string } | null;
 }
 
-export function SheetViewer({ projectId, sheetId, sheets }: Props) {
+/** Sheet numbers generated for untitled pages ("D3-P12") are internal; show "Page 12" instead. */
+export function isAutoNumber(n: string) {
+  return /^D\d+-P\d+$/i.test(n);
+}
+
+export function SheetViewer({ projectId, sheetId, sheets, doc }: Props) {
   const user = useUser();
   const qc = useQueryClient();
   const toast = useToast();
@@ -243,7 +250,8 @@ export function SheetViewer({ projectId, sheetId, sheets }: Props) {
   const [calibrate, setCalibrate] = useState<Pt[] | null>(null);
   const [hidden, setHidden] = useState<{ all: boolean; types: Set<string>; authors: Set<string> }>({ all: false, types: new Set(), authors: new Set() });
   const [panel, setPanel] = useState<'markups' | 'revisions' | 'layers'>('markups');
-  const [showSheets, setShowSheets] = useState(false);
+  const [showSheets, setShowSheets] = useState(() => !!doc && sheets.length > 1 && window.innerWidth > 900);
+  const href = (id: string) => `/projects/${projectId}/drawings/${id}${doc ? `?doc=${encodeURIComponent(doc.key)}` : ''}`;
   const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 900);
   useEffect(() => {
     if (selected && window.innerWidth <= 900) setPanelOpen(true);
@@ -734,19 +742,31 @@ export function SheetViewer({ projectId, sheetId, sheets }: Props) {
   return (
     <div className="viewer">
       <div className="viewer-top">
-        <Link to={`/projects/${projectId}/drawings`} className="btn btn-sm btn-ghost" title="Back to sheet list">
+        <Link to={`/projects/${projectId}/drawings`} className="btn btn-sm btn-ghost" title="Back to drawings">
           <ArrowLeft size={15} />
         </Link>
-        <button className="btn btn-sm btn-ghost" onClick={() => setShowSheets((s) => !s)} title="Sheets">
+        <button className="btn btn-sm btn-ghost" onClick={() => setShowSheets((s) => !s)} title={doc ? 'Pages' : 'Sheets'} aria-pressed={showSheets}>
           <Layers size={15} />
         </button>
-        <button className="btn btn-sm btn-ghost btn-icon" disabled={!prevSheet} onClick={() => prevSheet && nav(`/projects/${projectId}/drawings/${prevSheet.id}`)} aria-label="Previous sheet">
+        <button className="btn btn-sm btn-ghost btn-icon" disabled={!prevSheet} onClick={() => prevSheet && nav(href(prevSheet.id))} aria-label="Previous page">
           <ChevronLeft size={15} />
         </button>
         <div className="viewer-title">
-          <strong>{data.sheet.number}</strong> <span className="hide-sm">{data.sheet.title}</span>
+          {doc ? (
+            <>
+              <strong className="truncate" style={{ maxWidth: 260 }}>{doc.name}</strong>{' '}
+              <span className="muted">
+                Page {idx + 1} of {sheets.length}
+              </span>
+              {!isAutoNumber(data.sheet.number) && <span className="hide-sm"> · {data.sheet.number} {data.sheet.title}</span>}
+            </>
+          ) : (
+            <>
+              <strong>{data.sheet.number}</strong> <span className="hide-sm">{data.sheet.title}</span>
+            </>
+          )}
         </div>
-        <button className="btn btn-sm btn-ghost btn-icon" disabled={!nextSheet} onClick={() => nextSheet && nav(`/projects/${projectId}/drawings/${nextSheet.id}`)} aria-label="Next sheet">
+        <button className="btn btn-sm btn-ghost btn-icon" disabled={!nextSheet} onClick={() => nextSheet && nav(href(nextSheet.id))} aria-label="Next page">
           <ChevronRight size={15} />
         </button>
         <select
@@ -794,12 +814,13 @@ export function SheetViewer({ projectId, sheetId, sheets }: Props) {
         {showSheets && (
           <aside className="viewer-sheets">
             <div className="small muted" style={{ padding: '8px 10px' }}>
-              Sheets
+              {doc ? `Pages (${sheets.length})` : 'Sheets'}
             </div>
-            {sheets.map((s) => (
-              <Link key={s.id} to={`/projects/${projectId}/drawings/${s.id}`} className={`viewer-sheet ${s.id === sheetId ? 'active' : ''}`}>
-                <strong>{s.number}</strong>
-                <span className="truncate">{s.title}</span>
+            {sheets.map((s, i) => (
+              <Link key={s.id} to={href(s.id)} className={`viewer-sheet ${s.id === sheetId ? 'active' : ''}`}>
+                <strong>{doc && isAutoNumber(s.number) ? `Page ${i + 1}` : s.number}</strong>
+                <span className="truncate">{doc && isAutoNumber(s.number) ? (/^Sheet \d+$/.test(s.title) ? '' : s.title) : s.title}</span>
+                {s.open_issues > 0 && <span className="small" style={{ color: 'var(--danger)' }}>{s.open_issues} open</span>}
               </Link>
             ))}
           </aside>

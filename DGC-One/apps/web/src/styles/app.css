@@ -388,7 +388,7 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
 .sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .sheet-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
 .sheet-card:hover { border-color: var(--brand); text-decoration: none; }
-.sheet-thumb { aspect-ratio: 3 / 2; background: #fff; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sheet-thumb { position: relative; aspect-ratio: 3 / 2; background: #fff; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .sheet-thumb img, .sheet-thumb canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
 .sheet-meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
 .sheet-meta svg { vertical-align: -2px; }
@@ -492,3 +492,4 @@ button.shift { cursor: pointer; }
 @media print { .no-print { display: none !important; } }
 label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 label.check.full { grid-column: 1 / -1; }
+.doc-pages { position: absolute; right: 8px; bottom: 8px; background: rgba(32, 32, 36, 0.78); color: #fff; font-size: 11.5px; padding: 2px 8px; border-radius: 10px; }

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileStack, LayoutGrid, List, MessageSquare, TriangleAlert, Upload } from 'lucide-react';
+import { FileStack, FileText, LayoutGrid, List, MessageSquare, TriangleAlert, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { get, post } from '../../lib/api';
 import { fmtDate, timeAgo, todayStr } from '../../lib/format';
 import { uploadFile } from '../../lib/upload';
@@ -9,7 +9,7 @@ import { Badge, Empty, ErrorBox, Field, Loading, Modal, Panel, errMsg, useToast 
 import { DropZone } from '../../components/Upload';
 import type { ProjectDetail } from '../projects/ProjectPage';
 import { guessSheetInfo, loadLocalPdf, loadPdf, pageSize, renderRegion } from './pdf';
-import { SheetViewer } from './SheetViewer';
+import { SheetViewer, isAutoNumber } from './SheetViewer';
 
 export interface SheetSummary {
   id: string;
@@ -57,6 +57,7 @@ export default function DrawingsTab({ data }: { data: ProjectDetail }) {
   return (
     <Routes>
       <Route index element={<SheetIndex projectId={projectId} />} />
+      <Route path="sheets" element={<SheetIndex projectId={projectId} allSheets />} />
       <Route path="issues" element={<SheetIndex projectId={projectId} issues />} />
       <Route path=":sheetId" element={<ViewerRoute projectId={projectId} />} />
     </Routes>
@@ -65,8 +66,35 @@ export default function DrawingsTab({ data }: { data: ProjectDetail }) {
 
 function ViewerRoute({ projectId }: { projectId: string }) {
   const { sheetId } = useParams<{ sheetId: string }>();
+  const [params] = useSearchParams();
   const idx = useDrawingIndex(projectId);
-  return <SheetViewer key={sheetId} projectId={projectId} sheetId={sheetId!} sheets={idx.data?.sheets ?? []} />;
+  const docKey = params.get('doc');
+  const all = idx.data?.sheets ?? [];
+  const docs = idx.data ? groupDocuments(idx.data) : [];
+  const doc = docKey ? docs.find((d) => d.key === docKey) : null;
+  const sheets = doc ? doc.sheets : all;
+  return <SheetViewer key={sheetId} projectId={projectId} sheetId={sheetId!} sheets={sheets} doc={doc ? { key: doc.key, name: doc.name } : null} />;
+}
+
+export interface DrawingDocument {
+  key: string;
+  setId: string | null;
+  name: string;
+  issuedOn: string | null;
+  sheets: SheetSummary[];
+}
+
+/** A drawing document = one uploaded set (a multi-page PDF stays together). Sheets with no set are grouped last. */
+export function groupDocuments(d: IndexData): DrawingDocument[] {
+  const out: DrawingDocument[] = d.sets.map((x) => ({ key: x.id, setId: x.id, name: x.name, issuedOn: x.issued_on, sheets: [] }));
+  const byId = new Map(out.map((x) => [x.key, x]));
+  const loose: DrawingDocument = { key: 'unfiled', setId: null, name: 'Other sheets', issuedOn: null, sheets: [] };
+  for (const sh of d.sheets) (sh.set_id && byId.get(sh.set_id) ? byId.get(sh.set_id)! : loose).sheets.push(sh);
+  return [...out.filter((x) => x.sheets.length), ...(loose.sheets.length ? [loose] : [])];
+}
+
+function docHref(projectId: string, doc: DrawingDocument) {
+  return `/projects/${projectId}/drawings/${doc.sheets[0].id}?doc=${encodeURIComponent(doc.key)}`;
 }
 
 /** Thumbnail: uses the stored image if there is one, otherwise renders page 1 of the revision lazily. */
@@ -104,7 +132,7 @@ function SheetThumb({ s, projectId }: { s: SheetSummary; projectId: string }) {
   return <canvas ref={ref} aria-hidden />;
 }
 
-function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean }) {
+function SheetIndex({ projectId, issues, allSheets }: { projectId: string; issues?: boolean; allSheets?: boolean }) {
   const q = useDrawingIndex(projectId);
   const [search, setSearch] = useState('');
   const [discipline, setDiscipline] = useState('');
@@ -124,19 +152,24 @@ function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean
   const d = q.data!;
   const pending = d.sheets.filter((s) => s.pending_revisions > 0);
   const disciplines = [...new Set(d.sheets.map((s) => s.discipline))];
+  const docs = groupDocuments(d);
+  const showDocs = !issues && !allSheets;
 
   return (
     <div className="stack">
       <div className="toolbar">
         <nav className="seg">
           <NavLink end to={`/projects/${projectId}/drawings`} className={({ isActive }) => (isActive ? 'active' : '')}>
-            <FileStack size={14} /> Sheets ({d.sheets.length})
+            <FileText size={14} /> Documents ({docs.length})
+          </NavLink>
+          <NavLink to={`/projects/${projectId}/drawings/sheets`} className={({ isActive }) => (isActive ? 'active' : '')}>
+            <FileStack size={14} /> All pages ({d.sheets.length})
           </NavLink>
           <NavLink to={`/projects/${projectId}/drawings/issues`} className={({ isActive }) => (isActive ? 'active' : '')}>
             <TriangleAlert size={14} /> Issues
           </NavLink>
         </nav>
-        {!issues && (
+        {allSheets && (
           <>
             <input className="input" style={{ maxWidth: 240 }} placeholder="Search sheet number or title" value={search} onChange={(e) => setSearch(e.target.value)} />
             <select className="input" style={{ width: 170 }} value={discipline} onChange={(e) => setDiscipline(e.target.value)} aria-label="Discipline">
@@ -177,6 +210,52 @@ function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean
 
       {issues ? (
         <IssuesList projectId={projectId} />
+      ) : showDocs ? (
+        !docs.length ? (
+          <Panel>
+            <Empty icon={<FileText size={26} />} title="No drawings yet">
+              {d.permissions.upload ? 'Upload a PDF. A multi-page PDF stays together as one document you can page through, mark up and discuss.' : 'Drawings will appear here once they are uploaded.'}
+            </Empty>
+          </Panel>
+        ) : (
+          <div className="sheet-grid">
+            {docs.map((doc) => {
+              const issuesOpen = doc.sheets.reduce((n, x) => n + x.open_issues, 0);
+              const marks = doc.sheets.reduce((n, x) => n + x.markup_count, 0);
+              const pendingN = doc.sheets.filter((x) => x.pending_revisions > 0 || !x.current_revision_id).length;
+              const fresh = doc.sheets.some(isNew);
+              return (
+                <Link key={doc.key} to={docHref(projectId, doc)} className="sheet-card">
+                  <div className="sheet-thumb">
+                    <SheetThumb s={doc.sheets[0]} projectId={projectId} />
+                    {doc.sheets.length > 1 && <span className="doc-pages">{doc.sheets.length} pages</span>}
+                  </div>
+                  <div className="sheet-meta">
+                    <div className="row">
+                      <strong className="truncate">{doc.name}</strong>
+                      <div style={{ flex: 1 }} />
+                      {fresh && <Badge tone="info">New</Badge>}
+                    </div>
+                    <div className="small muted">{doc.issuedOn ? `Issued ${fmtDate(doc.issuedOn)}` : `${doc.sheets.length} page${doc.sheets.length === 1 ? '' : 's'}`}</div>
+                    <div className="row small muted" style={{ gap: 10 }}>
+                      {issuesOpen > 0 && (
+                        <span style={{ color: 'var(--danger)' }}>
+                          <TriangleAlert size={12} /> {issuesOpen}
+                        </span>
+                      )}
+                      {marks > 0 && (
+                        <span>
+                          <MessageSquare size={12} /> {marks}
+                        </span>
+                      )}
+                      {pendingN > 0 && <Badge tone="warn">Awaiting approval</Badge>}
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )
       ) : (
         <>
           {pending.length > 0 && (d.permissions.approveRevisions || d.permissions.upload) && (
@@ -206,12 +285,12 @@ function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean
                   </div>
                   <div className="sheet-meta">
                     <div className="row">
-                      <strong>{s.number}</strong>
+                      <strong>{isAutoNumber(s.number) ? s.title : s.number}</strong>
                       <span className="muted small">Rev {s.current_revision ?? '—'}</span>
                       <div style={{ flex: 1 }} />
                       {isNew(s) && <Badge tone="info">New</Badge>}
                     </div>
-                    <div className="truncate small">{s.title}</div>
+                    <div className="truncate small">{isAutoNumber(s.number) ? docName(d, s) : s.title}</div>
                     <div className="row small muted" style={{ gap: 10 }}>
                       {s.open_issues > 0 && (
                         <span style={{ color: 'var(--danger)' }}>
@@ -248,7 +327,7 @@ function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean
                   {sheets.map((s) => (
                     <tr key={s.id} className="clickable" onClick={() => nav(`/projects/${projectId}/drawings/${s.id}`)}>
                       <td>
-                        <strong>{s.number}</strong> {isNew(s) && <Badge tone="info">New</Badge>}
+                        <strong>{isAutoNumber(s.number) ? '—' : s.number}</strong> {isNew(s) && <Badge tone="info">New</Badge>}
                       </td>
                       <td>{s.title}</td>
                       <td className="hide-sm">{DISCIPLINE_LABELS[s.discipline] ?? s.discipline}</td>
@@ -269,6 +348,10 @@ function SheetIndex({ projectId, issues }: { projectId: string; issues?: boolean
       {uploading && <UploadDrawingsModal projectId={projectId} sets={d.sets} canPublish={d.permissions.approveRevisions} onClose={() => setUploading(false)} />}
     </div>
   );
+}
+
+function docName(d: IndexData, s: SheetSummary) {
+  return d.sets.find((x) => x.id === s.set_id)?.name ?? '';
 }
 
 /** "New" = changed (new revision or markups by others) since this user last opened the sheet. */
@@ -367,8 +450,14 @@ interface PageRow {
   include: boolean;
   thumb?: Blob;
   existing?: boolean;
+  guessed: string | null;
+  guessedTitle: string | null;
 }
 
+/**
+ * Upload a PDF as one drawing document. Every page is kept together (one set) and opened in a
+ * single viewer; uploading a revised PDF to an existing document adds a new revision of each page.
+ */
 function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { projectId: string; sets: IndexData['sets']; canPublish: boolean; onClose: () => void }) {
   const idx = useDrawingIndex(projectId);
   const [file, setFile] = useState<File | null>(null);
@@ -377,15 +466,47 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
   const [progress, setProgress] = useState<number | null>(null);
   const [stage, setStage] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const [meta, setMeta] = useState({ revision: '0', revisionDate: todayStr(), description: '', setId: '', newSetName: '', makeCurrent: canPublish });
+  const [mode, setMode] = useState<'new' | 'revision'>('new');
+  const [meta, setMeta] = useState({ name: '', revision: '0', revisionDate: todayStr(), description: '', setId: '', makeCurrent: canPublish });
   const qc = useQueryClient();
   const toast = useToast();
-  const existing = useMemo(() => new Map((idx.data?.sheets ?? []).map((s) => [s.number.toUpperCase(), s])), [idx.data]);
+  const nav = useNavigate();
+  const docs = useMemo(() => (idx.data ? groupDocuments(idx.data).filter((x) => x.setId) : []), [idx.data]);
+  const taken = useMemo(() => new Set((idx.data?.sheets ?? []).map((s) => s.number.toUpperCase())), [idx.data]);
+
+  /** Work out sheet numbers: revision → map page N to the document's page N; new → title-block number or an internal page id. */
+  function assign(rows: PageRow[], m: 'new' | 'revision', setId: string): PageRow[] {
+    if (m === 'revision') {
+      const target = docs.find((x) => x.setId === setId);
+      const used = new Set(taken);
+      let n = 0;
+      return rows.map((r, i) => {
+        const ex = target?.sheets[i];
+        if (ex) return { ...r, number: ex.number, title: ex.title, discipline: ex.discipline, existing: true };
+        let num: string;
+        do num = `D${sets.length + 1 + n++}-P${i + 1}`;
+        while (used.has(num.toUpperCase()));
+        used.add(num.toUpperCase());
+        return { ...r, number: num, title: r.guessedTitle ?? `Page ${i + 1}`, existing: false };
+      });
+    }
+    let docNo = sets.length + 1;
+    while (rows.some((_, i) => taken.has(`D${docNo}-P${i + 1}`))) docNo++;
+    const used = new Set<string>();
+    return rows.map((r, i) => {
+      const g = r.guessed?.trim();
+      const ok = g && !taken.has(g.toUpperCase()) && !used.has(g.toUpperCase());
+      const num = ok ? g! : `D${docNo}-P${i + 1}`;
+      used.add(num.toUpperCase());
+      return { ...r, number: num, title: r.guessedTitle ?? `Page ${i + 1}`, discipline: ok ? guessDiscipline(num) : 'general', existing: false };
+    });
+  }
 
   async function read(f: File) {
     setFile(f);
     setErr(null);
     setReading(true);
+    setMeta((m) => ({ ...m, name: m.name || f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').slice(0, 120) }));
     try {
       const doc = await loadLocalPdf(await f.arrayBuffer());
       const rows: PageRow[] = [];
@@ -394,17 +515,13 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
         const p = await doc.getPage(i + 1);
         const sz = pageSize(p);
         const g = await guessSheetInfo(p).catch(() => ({ number: null, title: null }));
-        const number = g.number ?? `S-${String(i + 1).padStart(3, '0')}`;
-        const ex = existing.get(number.toUpperCase());
-        // Thumbnail for the sheet list
         const c = document.createElement('canvas');
         await renderRegion(p, c, 480 / sz.width).promise;
         const thumb = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/jpeg', 0.8));
-        rows.push({ pageIndex: i, number, title: g.title ?? ex?.title ?? `Sheet ${i + 1}`, discipline: ex?.discipline ?? guessDiscipline(number), width: sz.width, height: sz.height, include: true, thumb: thumb ?? undefined, existing: !!ex });
+        rows.push({ pageIndex: i, number: '', title: '', discipline: 'general', width: sz.width, height: sz.height, include: true, thumb: thumb ?? undefined, guessed: g.number, guessedTitle: g.title });
       }
       await doc.destroy();
-      setPages(rows);
-      if (rows.some((r) => r.existing)) setMeta((m) => ({ ...m, revision: '1' }));
+      setPages(assign(rows, mode, meta.setId));
     } catch (e) {
       setErr(`Could not read this PDF: ${errMsg(e)}`);
       setFile(null);
@@ -413,10 +530,19 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
     setStage('');
   }
 
+  function changeMode(m: 'new' | 'revision', setId = meta.setId) {
+    setMode(m);
+    const sid = m === 'revision' ? setId || docs[0]?.setId || '' : '';
+    setMeta((x) => ({ ...x, setId: sid, revision: m === 'revision' ? nextRev(x.revision) : '0' }));
+    if (pages) setPages(assign(pages, m, sid));
+  }
+
   async function publish() {
     if (!file || !pages) return;
     const chosen = pages.filter((p) => p.include);
     const nums = chosen.map((p) => p.number.trim().toUpperCase());
+    if (mode === 'new' && !meta.name.trim()) return setErr('Give the document a name.');
+    if (mode === 'revision' && !meta.setId) return setErr('Choose the document this is a revision of.');
     if (nums.some((n) => !n)) return setErr('Every included page needs a sheet number.');
     if (new Set(nums).size !== nums.length) return setErr('Two pages have the same sheet number.');
     setErr(null);
@@ -426,32 +552,33 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
       setProgress(null);
       const withThumbs = [];
       for (const [i, p] of chosen.entries()) {
-        setStage(`Saving thumbnails ${i + 1}/${chosen.length}`);
+        setStage(`Saving page previews ${i + 1}/${chosen.length}`);
         let thumbFileId: string | null = null;
         if (p.thumb) {
           try {
-            thumbFileId = (await uploadFile(new File([p.thumb], `${p.number}.jpg`, { type: 'image/jpeg' }), { purpose: 'drawing', projectId })).id;
+            thumbFileId = (await uploadFile(new File([p.thumb], `page-${p.pageIndex + 1}.jpg`, { type: 'image/jpeg' }), { purpose: 'drawing', projectId })).id;
           } catch {
-            thumbFileId = null; // thumbnails are optional
+            thumbFileId = null; // previews are optional
           }
         }
-        withThumbs.push({ pageIndex: p.pageIndex, number: p.number.trim(), title: p.title.trim() || p.number, discipline: p.discipline, width: p.width, height: p.height, thumbFileId });
+        withThumbs.push({ pageIndex: p.pageIndex, number: p.number.trim(), title: p.title.trim() || `Page ${p.pageIndex + 1}`, discipline: p.discipline, width: p.width, height: p.height, thumbFileId });
       }
-      setStage('Publishing sheets');
-      const r = await post<{ created: unknown[]; status: string }>(`/api/drawings/projects/${projectId}/publish`, {
+      setStage('Saving document');
+      const r = await post<{ created: { sheetId: string }[]; status: string; setId: string | null }>(`/api/drawings/projects/${projectId}/publish`, {
         fileId: up.id,
-        setId: meta.setId || null,
-        newSetName: !meta.setId && meta.newSetName ? meta.newSetName : null,
+        setId: mode === 'revision' ? meta.setId : null,
+        newSetName: mode === 'new' ? meta.name.trim() : null,
         revision: meta.revision,
         revisionDate: meta.revisionDate || null,
         description: meta.description || null,
         makeCurrent: meta.makeCurrent,
         pages: withThumbs,
       });
-      qc.invalidateQueries({ queryKey: ['drawings', projectId] });
+      await qc.invalidateQueries({ queryKey: ['drawings', projectId] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      toast(r.status === 'current' ? `${r.created.length} sheet(s) published` : `${r.created.length} sheet(s) uploaded and sent for approval`);
+      toast(r.status === 'current' ? `Document saved (${r.created.length} page${r.created.length === 1 ? '' : 's'})` : `Uploaded and sent for approval (${r.created.length} page${r.created.length === 1 ? '' : 's'})`);
       onClose();
+      if (r.setId && r.created[0]) nav(`/projects/${projectId}/drawings/${r.created[0].sheetId}?doc=${encodeURIComponent(r.setId)}`);
     } catch (e) {
       setErr(errMsg(e));
       setStage('');
@@ -460,6 +587,7 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
   }
 
   const busy = reading || !!stage;
+  const target = docs.find((x) => x.setId === meta.setId);
   return (
     <Modal
       title="Upload drawings"
@@ -477,100 +605,111 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
             Cancel
           </button>
           <button className="btn btn-primary" disabled={!pages || busy || !pages.some((p) => p.include) || !meta.revision.trim()} onClick={publish}>
-            {meta.makeCurrent ? 'Publish' : 'Upload for approval'}
+            {meta.makeCurrent ? 'Save document' : 'Upload for approval'}
           </button>
         </>
       }
     >
       <div className="stack">
         {err && <div className="alert alert-danger">{err}</div>}
-        {!file && <DropZone accept=".pdf" onFiles={(f) => void read(f[0])}>Drop a PDF drawing set here or click to choose</DropZone>}
+        {docs.length > 0 && (
+          <div className="seg" role="radiogroup" aria-label="Upload type">
+            <button className={mode === 'new' ? 'active' : ''} onClick={() => changeMode('new')} disabled={busy}>
+              New document
+            </button>
+            <button className={mode === 'revision' ? 'active' : ''} onClick={() => changeMode('revision')} disabled={busy}>
+              New revision of an existing document
+            </button>
+          </div>
+        )}
+        {!file && <DropZone accept=".pdf" onFiles={(f) => void read(f[0])}>Drop a PDF here or click to choose. All of its pages stay together in one document.</DropZone>}
         {reading && <Loading />}
         {pages && (
           <>
             <div className="form-grid">
+              {mode === 'new' ? (
+                <Field label="Document name" full>
+                  <input className="input" value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} maxLength={120} placeholder="e.g. Architectural set – Issued for Construction" />
+                </Field>
+              ) : (
+                <Field label="Revision of" full>
+                  <select className="input" value={meta.setId} onChange={(e) => changeMode('revision', e.target.value)}>
+                    {docs.map((x) => (
+                      <option key={x.key} value={x.setId!}>
+                        {x.name} ({x.sheets.length} pages)
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <Field label="Revision">
                 <input className="input" value={meta.revision} onChange={(e) => setMeta({ ...meta, revision: e.target.value })} maxLength={20} />
               </Field>
-              <Field label="Revision date">
+              <Field label="Date">
                 <input className="input" type="date" value={meta.revisionDate} onChange={(e) => setMeta({ ...meta, revisionDate: e.target.value })} />
               </Field>
-              <Field label="Drawing set">
-                <select className="input" value={meta.setId} onChange={(e) => setMeta({ ...meta, setId: e.target.value })}>
-                  <option value="">{sets.length ? 'New set…' : 'New set'}</option>
-                  {sets.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {!meta.setId && (
-                <Field label="New set name">
-                  <input className="input" placeholder="e.g. Issued for Construction" value={meta.newSetName} onChange={(e) => setMeta({ ...meta, newSetName: e.target.value })} />
-                </Field>
-              )}
-              <Field label="Description" full>
+              <Field label="Note (optional)" full>
                 <input className="input" placeholder="e.g. ASI-02 revised stair" value={meta.description} onChange={(e) => setMeta({ ...meta, description: e.target.value })} />
               </Field>
               {canPublish ? (
                 <label className="checkbox full">
-                  <input type="checkbox" checked={meta.makeCurrent} onChange={(e) => setMeta({ ...meta, makeCurrent: e.target.checked })} /> Make these the current revisions now (otherwise they wait for approval)
+                  <input type="checkbox" checked={meta.makeCurrent} onChange={(e) => setMeta({ ...meta, makeCurrent: e.target.checked })} /> Make this the current version now (otherwise it waits for approval)
                 </label>
               ) : (
-                <div className="small muted full">New revisions will be sent to a project manager for approval before they replace the current sheets.</div>
+                <div className="small muted full">A project manager will approve this upload before it replaces the current version.</div>
               )}
             </div>
             <div className="small muted">
-              {file?.name} · {pages.length} page{pages.length === 1 ? '' : 's'}. Sheet numbers were read from the title blocks where possible — please check them.
+              {file?.name} · {pages.length} page{pages.length === 1 ? '' : 's'} — saved as one document.
+              {mode === 'revision' && target && pages.length !== target.sheets.length && ` The existing document has ${target.sheets.length} pages; pages are matched in order${pages.length > target.sheets.length ? ' and extra pages are added' : ''}.`}
             </div>
-            <div style={{ maxHeight: 360, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 30 }} />
-                    <th style={{ width: 60 }}>Page</th>
-                    <th style={{ width: 130 }}>Sheet number</th>
-                    <th>Title</th>
-                    <th style={{ width: 150 }}>Discipline</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pages.map((p, i) => {
-                    const set = (patch: Partial<PageRow>) => setPages(pages.map((x, j) => (j === i ? { ...x, ...patch, existing: patch.number !== undefined ? existing.has(patch.number.toUpperCase()) : x.existing } : x)));
-                    return (
-                      <tr key={i} style={{ opacity: p.include ? 1 : 0.5 }}>
-                        <td>
-                          <input type="checkbox" checked={p.include} onChange={(e) => set({ include: e.target.checked })} aria-label={`Include page ${i + 1}`} />
-                        </td>
-                        <td>{i + 1}</td>
-                        <td>
-                          <input className="input input-sm" value={p.number} onChange={(e) => set({ number: e.target.value })} maxLength={40} />
-                          {p.existing && <div className="small" style={{ color: 'var(--info)' }}>New revision</div>}
-                        </td>
-                        <td>
-                          <input className="input input-sm" value={p.title} onChange={(e) => set({ title: e.target.value })} maxLength={200} />
-                        </td>
-                        <td>
-                          <select className="input input-sm" value={p.discipline} onChange={(e) => set({ discipline: e.target.value })}>
-                            {Object.entries(DISCIPLINE_LABELS).map(([k, l]) => (
-                              <option key={k} value={k}>
-                                {l}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <details>
+              <summary className="small" style={{ cursor: 'pointer' }}>
+                Page details (optional): sheet numbers, titles, leave pages out
+              </summary>
+              <div style={{ maxHeight: 320, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginTop: 8 }}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 30 }} />
+                      <th style={{ width: 60 }}>Page</th>
+                      <th style={{ width: 140 }}>Sheet number</th>
+                      <th>Title</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pages.map((p, i) => {
+                      const set = (patch: Partial<PageRow>) => setPages(pages.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                      return (
+                        <tr key={i} style={{ opacity: p.include ? 1 : 0.5 }}>
+                          <td>
+                            <input type="checkbox" checked={p.include} onChange={(e) => set({ include: e.target.checked })} aria-label={`Include page ${i + 1}`} />
+                          </td>
+                          <td>{i + 1}</td>
+                          <td>
+                            <input className="input input-sm" value={isAutoNumber(p.number) ? '' : p.number} placeholder="(none)" disabled={p.existing} onChange={(e) => set({ number: e.target.value || p.number })} maxLength={40} />
+                          </td>
+                          <td>
+                            <input className="input input-sm" value={p.title} disabled={p.existing} onChange={(e) => set({ title: e.target.value })} maxLength={200} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           </>
         )}
       </div>
     </Modal>
   );
+}
+
+function nextRev(r: string) {
+  if (/^\d+$/.test(r)) return String(Number(r) + 1);
+  if (/^[A-Y]$/i.test(r)) return String.fromCharCode(r.charCodeAt(0) + 1);
+  return r;
 }
 
 function guessDiscipline(num: string) {
