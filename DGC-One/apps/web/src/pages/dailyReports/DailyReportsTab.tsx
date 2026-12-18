@@ -242,7 +242,7 @@ function ReportEditor() {
         {r.submitted_at && ` · submitted ${fmtDateTime(r.submitted_at)} by ${r.submitted_by_name}`}
         {r.approved_at && ` · approved ${fmtDateTime(r.approved_at)} by ${r.approved_by_name}`}
       </p>
-      <div className="grid-2">
+      <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <Panel title="Weather">
           <div className="form-grid">
             <Field label="Conditions"><input className="input" disabled={ro} value={w.conditions ?? ''} onChange={(e) => set({ weather: { ...w, conditions: e.target.value } })} placeholder="e.g. Sunny" /></Field>
@@ -300,7 +300,7 @@ function ReportEditor() {
         </table>
         {!ro && <div style={{ padding: 8 }}><button className="btn btn-sm" onClick={() => set({ equipment: [...form.equipment, { name: '', hours: 0 }] })}><Plus size={14} /> Add line</button></div>}
       </Panel>
-      <div className="grid-2">
+      <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <Panel title="Site"><div className="form-grid">{text('Visitors and inspections', 'visitors', 2)}{text('Deliveries', 'deliveries', 2)}{text('Safety', 'safetyNotes', 2)}</div></Panel>
         <Panel title={`Photos (${form.photos.length})`} actions={!ro ? <><input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} /><button className="btn btn-sm" onClick={() => fileRef.current?.click()}><Upload size={14} /> Add photos</button></> : undefined}>
           {!form.photos.length ? <p className="muted">No photos.</p> : (

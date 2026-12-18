@@ -161,7 +161,7 @@ function EquipmentDetail() {
         }
       />
       {sp.get('scan') && <div className="notice">Scanned from QR label. Record a pre-use inspection or check this unit out above.</div>}
-      <div className="grid-2">
+      <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <Panel title="Details">
           <dl className="dl">
             <dt>Category</dt><dd>{EQUIPMENT_CATEGORIES[e.category as keyof typeof EQUIPMENT_CATEGORIES]}</dd>

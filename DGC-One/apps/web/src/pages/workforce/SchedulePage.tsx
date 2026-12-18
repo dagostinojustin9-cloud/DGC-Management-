@@ -47,12 +47,13 @@ function Board() {
   });
   const [assign, setAssign] = useState<{ userId?: string; date?: string } | null>(null);
   const [edit, setEdit] = useState<Assignment | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const d = q.data;
   const days = useMemo(() => (d ? Array.from({ length: 7 }, (_, i) => plusDays(d.from, i)) : []), [d]);
   const nav = (n: number) => d && setSp({ ...Object.fromEntries(sp), from: plusDays(d.from, n) });
   if (q.error) return <ErrorBox error={q.error} />;
   if (!d) return <Loading />;
-  const people = d.mine ? d.people : projectId ? d.people.filter((p) => d.items.some((a) => a.user_id === p.id)) : d.people;
+  const people = d.mine || showAll ? d.people : d.people.filter((p) => d.items.some((a) => a.user_id === p.id) || (!projectId && d.timeOff.some((t) => t.user_id === p.id)));
   const offOn = (uid: string, day: string) => d.timeOff.find((t) => t.user_id === uid && t.start_date <= day && t.end_date >= day);
   const copyWeek = async () => {
     try {
@@ -79,6 +80,7 @@ function Board() {
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
+        {!d.mine && <label className="check"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all employees</label>}
         <span style={{ flex: 1 }} />
         {d.canManage && !d.mine && (
           <>
@@ -89,7 +91,7 @@ function Board() {
       </div>
       <Panel flush>
         {!people.length ? (
-          <Empty title="No one scheduled" />
+          <Empty title="No one scheduled this week">{d.canManage && !d.mine ? 'Use Assign crew, or tick "Show all employees" and double-click a day.' : null}</Empty>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="sched-grid" style={{ minWidth: 900 }}>
@@ -344,8 +346,8 @@ export default function SchedulePage() {
     <div className="page">
       <PageHeader title="Crew Schedule" />
       <nav className="tabs">
-        <NavLink end to="/schedule" className={({ isActive }) => (isActive ? 'active' : '')}>Schedule</NavLink>
-        <NavLink to="/schedule/time-off" className={({ isActive }) => (isActive ? 'active' : '')}>Time off</NavLink>
+        <NavLink end to="/schedule" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>Schedule</NavLink>
+        <NavLink to="/schedule/time-off" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>Time off</NavLink>
       </nav>
       <Routes>
         <Route index element={<Board />} />

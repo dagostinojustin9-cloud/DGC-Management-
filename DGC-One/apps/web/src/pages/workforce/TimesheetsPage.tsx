@@ -40,8 +40,8 @@ function Tabs() {
   if (!can('timesheets.approve')) return null;
   return (
     <nav className="tabs">
-      <NavLink end to="/timesheets" className={({ isActive }) => (isActive ? 'active' : '')}>My time</NavLink>
-      <NavLink to="/timesheets/approvals" className={({ isActive }) => (isActive ? 'active' : '')}>Approvals</NavLink>
+      <NavLink end to="/timesheets" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>My time</NavLink>
+      <NavLink to="/timesheets/approvals" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>Approvals</NavLink>
     </nav>
   );
 }
@@ -73,6 +73,11 @@ function MyTime() {
   useEffect(() => {
     if (!projectId && q.data?.scheduledToday[0]) setProjectId(q.data.scheduledToday[0].project_id);
   }, [q.data, projectId]);
+  // Suggest the usual 30-minute unpaid break only for shifts of six hours or more.
+  const openSince = q.data?.open?.clock_in;
+  useEffect(() => {
+    if (openSince) setBreak(Date.now() - Date.parse(openSince) >= 6 * 3600_000 ? '30' : '0');
+  }, [openSince]);
   const run = async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();

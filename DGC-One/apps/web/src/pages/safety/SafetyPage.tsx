@@ -62,7 +62,7 @@ function Overview() {
       <div className="toolbar">
         <nav className="tabs" style={{ marginBottom: 0, flex: 1 }}>
           {tabs.map(([k, label, n]) => (
-            <a key={k} href={`?tab=${k}`} className={tab === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setSp({ tab: k, ...(projectId ? { projectId } : {}) }); }}>
+            <a key={k} href={`?tab=${k}`} className={`tab ${tab === k ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setSp({ tab: k, ...(projectId ? { projectId } : {}) }); }}>
               {label}{n ? ` (${n})` : ''}
             </a>
           ))}
@@ -425,7 +425,7 @@ function IncidentDetail() {
           </>
         ) : canManage ? <button className="btn" onClick={() => update({ status: 'investigating' }, 'Reopened')}>Reopen</button> : undefined}
       />
-      <div className="grid-2">
+      <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <Panel title="Report">
           <dl className="dl">
             <dt>Reported by</dt><dd>{i.reported_by_name ?? '—'}</dd>
