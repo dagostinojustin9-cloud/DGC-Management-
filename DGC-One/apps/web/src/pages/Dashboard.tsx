@@ -56,10 +56,31 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
+interface DashConversation {
+  id: string;
+  kind: 'project' | 'direct' | 'group';
+  title: string | null;
+  project_name: string | null;
+  unread: number;
+  members?: { id: string; name: string }[];
+  last: { body: string; user: string; userId: string; at: string; files: number } | null;
+}
+function dashConvName(c: DashConversation, me: string) {
+  if (c.kind === 'direct') return c.members?.find((m) => m.id !== me)?.name ?? 'Direct message';
+  if (c.kind === 'group') return c.title ?? 'Group';
+  return c.title ?? 'General';
+}
+
 export function DashboardPage() {
   const user = useUser();
   const nav = useNavigate();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => get<Dashboard>('/api/dashboard'), refetchInterval: 120_000 });
+  const msgs = useQuery({
+    queryKey: ['conversations', 'all'],
+    queryFn: () => get<{ items: DashConversation[] }>('/api/messages/conversations'),
+    enabled: !!q.data?.sections.includes('messages'),
+    refetchInterval: 60_000,
+  });
   if (q.isLoading) return <Loading />;
   if (q.error) return <div className="page"><ErrorBox error={q.error} /></div>;
   const d = q.data!;
@@ -221,6 +242,33 @@ export function DashboardPage() {
         )}
       </Panel>
     ),
+    messages: (
+      <Panel key="messages" title="Recent messages" actions={<Link className="btn btn-sm btn-ghost" to="/messages">All messages</Link>} flush>
+        {msgs.isLoading && <Loading />}
+        {msgs.data && !msgs.data.items.some((c) => c.last) && <Empty title="No messages yet">Start a conversation with your project team from Messages.</Empty>}
+        <ul className="list">
+          {(msgs.data?.items ?? [])
+            .filter((c) => c.last)
+            .slice(0, 6)
+            .map((c) => (
+              <li key={c.id} className="link" onClick={() => nav(`/messages/${c.id}`)}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="row" style={{ gap: 6 }}>
+                    <strong className="truncate">{c.kind === 'project' ? c.project_name : dashConvName(c, user.id)}</strong>
+                    {Number(c.unread) > 0 && <Badge tone="brand">{c.unread} new</Badge>}
+                    <span style={{ flex: 1 }} />
+                    <span className="small muted">{timeAgo(c.last!.at)}</span>
+                  </div>
+                  {c.kind === 'project' && <div className="small muted truncate"># {dashConvName(c, user.id)}</div>}
+                  <div className="small truncate">
+                    {c.last!.userId === user.id ? 'You' : c.last!.user.split(' ')[0]}: {c.last!.body || (c.last!.files ? 'Sent a photo' : '')}
+                  </div>
+                </div>
+              </li>
+            ))}
+        </ul>
+      </Panel>
+    ),
     crew_today: (
       <Panel key="crew_today" title="Employees working today" actions={<Link className="btn btn-sm btn-ghost" to="/schedule">Schedule</Link>} flush>
         {!d.crew ? <Empty title="Not available" /> : (
@@ -375,7 +423,7 @@ export function DashboardPage() {
     <div className="page">
       <PageHeader
         title={`${greeting()}, ${user.name.split(' ')[0]}`}
-        sub={`Company operations overview · ${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`}
+        sub={`Your projects at a glance · ${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`}
       />
       <div className="stack">
         {show('kpis') && sections.kpis}

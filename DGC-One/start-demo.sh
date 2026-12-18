@@ -6,11 +6,15 @@ export WRANGLER_SEND_METRICS=false
 echo "Installing packages (first run only takes a few minutes)..."
 npm install --no-audit --no-fund
 if [ ! -f apps/api/.dev.vars ]; then node -e "const c=require('crypto');require('fs').writeFileSync('apps/api/.dev.vars','ENCRYPTION_KEY='+c.randomBytes(32).toString('base64')+'\n')"; fi
+echo "Updating the local database..."
+npm --workspace @dgc/api run db:migrate:local
 if [ ! -f apps/api/.wrangler/demo-ready ]; then
-  echo "Creating the local database and fictional demo data..."
-  npm --workspace @dgc/api run db:migrate:local
+  echo "Loading fictional demo data..."
   npm run db:seed:local
-  mkdir -p apps/api/.wrangler && touch apps/api/.wrangler/demo-ready
+  mkdir -p apps/api/.wrangler && touch apps/api/.wrangler/demo-ready apps/api/.wrangler/demo-messages-ready
+elif [ ! -f apps/api/.wrangler/demo-messages-ready ]; then
+  npm --workspace @dgc/api run db:seed:messages:local
+  touch apps/api/.wrangler/demo-messages-ready
 fi
 [ -f apps/web/dist/index.html ] || npm --workspace @dgc/web run build
 echo ""

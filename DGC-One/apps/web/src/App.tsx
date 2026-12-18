@@ -19,6 +19,7 @@ const SchedulePage = lazy(() => import('./pages/workforce/SchedulePage'));
 const TimesheetsPage = lazy(() => import('./pages/workforce/TimesheetsPage'));
 const SafetyPage = lazy(() => import('./pages/safety/SafetyPage'));
 const DailyReportsPage = lazy(() => import('./pages/dailyReports/DailyReportsPage'));
+const MessagesPage = lazy(() => import('./pages/messages/MessagesPage'));
 
 function NotFound() {
   return (
@@ -60,6 +61,7 @@ export function App() {
           <Route path="timesheets/*" element={<TimesheetsPage />} />
           <Route path="safety/*" element={<SafetyPage />} />
           <Route path="daily-reports" element={<DailyReportsPage />} />
+          <Route path="messages/*" element={<MessagesPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="*" element={<NotFound />} />

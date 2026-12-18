@@ -11,6 +11,7 @@ export interface ProjectTab {
 }
 
 export const PROJECT_TABS: ProjectTab[] = [
+  { path: 'messages', label: 'Messages', perm: 'messages.use', component: lazy(() => import('../messages/ProjectMessagesTab')) },
   { path: 'drawings', label: 'Drawings', perm: 'drawings.view', component: lazy(() => import('../drawings/DrawingsTab')) },
   { path: 'drone', label: 'Drone Maps', perm: 'drone.view', component: lazy(() => import('../drone/DroneTab')) },
   { path: 'daily-reports', label: 'Daily Reports', perm: 'daily_reports.view', component: lazy(() => import('../dailyReports/DailyReportsTab')) },

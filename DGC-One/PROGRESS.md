@@ -1,6 +1,6 @@
 # DGC One — Development Progress
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 All data in this build is **fictional demonstration data** (users at `@demo.dgc.local`, projects and
 subcontractors marked "(Demo)"). No company systems, devices or paid cloud resources have been touched.
@@ -15,7 +15,7 @@ subcontractors marked "(Demo)"). No company systems, devices or paid cloud resou
 | 4 | Drone 3D viewer, 3D annotations | **Complete** |
 | 5 | Drone measurements, comparisons, drawing overlays | Complete |
 | 6 | Equipment, scheduling, timesheets, daily reports, safety | Complete |
-| 7 | Messaging, notifications, subcontractors, materials, IT support | Not started |
+| 7 | Messaging, notifications, subcontractors, materials, IT support | **In progress**: messaging done; subcontractors, materials, IT support to do |
 | 8 | AI features, weather, job-site cameras | Not started |
 | 9 | Electron desktop app, PWA, offline sync | Not started |
 | 10 | Security testing, performance, documentation, deployment | Not started |
@@ -86,7 +86,24 @@ subcontractors marked "(Demo)"). No company systems, devices or paid cloud resou
 - Demo data: `npm run db:seed:fieldops:local` (included in `db:seed:local`) loads a fictional fleet, two weeks of crew schedule, time off, timesheets, six daily reports, inspections, incidents, actions and toolbox talks.
 - File access checkers can now be registered by several modules for the same file purpose.
 
+### Direction change (2026-12-18): project management first
+At the owner's request the app now centres on running projects and the people managing them, with workforce tools moved lower.
+- **Navigation**: Projects (Dashboard, Projects, Messages, Documents, Daily Reports), then Field (Safety, Equipment), then Team (Crew Schedule, Timesheets, Employees), then Company. Messages shows an unread badge.
+- **Dashboard order**: overview, project progress, pending approvals, recent messages, schedule risks and deadlines, drawing comments and revisions, daily reports, safety, activity; equipment and crew on site come last.
+- **Drawings stay together as one document**: uploading a PDF keeps all of its pages in a single document (stored as one drawing set). The Drawings tab lists documents with a page count; opening one shows a single viewer with a page list and "Page 3 of 24" paging, and every markup, comment and revision tool still works per page. Uploading a revised PDF as a "new revision of an existing document" matches pages in order and adds a new revision to each page, with extra pages appended. Sheet numbers read from title blocks are kept; untitled pages are simply numbered. An "All pages" view keeps the previous sheet list.
+
+### Phase 7 (part 1) — Messaging
+- **Project conversations**: every project has a General conversation, and anyone on the project can add topics such as "Owner coordination" or "Curtain wall". Access follows project access on the server, so subcontractors only see their assigned projects.
+- **Direct and group messages**: private to their members. Subcontractors can only start conversations with people who share a project with them.
+- **Photos and files**: attach several photos (camera on phones, drag and drop or paste a screenshot on computers), PDFs, videos and Office files. Photos appear inline with a full-size viewer and a download of the original. Attachments must be the sender's own finished uploads, and the server only shows them to people who can read the conversation.
+- **Live**: new messages appear instantly through the existing real-time room, with "who's here" presence and polling as a fallback. Unread counts per conversation and in the navigation; reading a conversation clears them.
+- **Notifications**: one notification per conversation until it is read, so a busy thread doesn't flood anyone. Each person can mute a conversation.
+- Edit and delete your own messages; rename groups and topics you started; drafts are kept per conversation while you move around.
+- Project page has a **Messages** tab, and the dashboard has a **Recent messages** panel.
+- Demo data: `npm run db:seed:messages:local` (included in `db:seed:local`) loads fictional conversations.
+
 ## Testing results
+- 2026-12-18: API suite **55/55 passing**. Two new messaging tests cover project-conversation visibility for team members and subcontractors; 404 for private groups and other projects; photo attachments (own uploads only, correct project, readable by the team and the assigned subcontractor, hidden from non-members of a direct conversation); unread counts and notifications; edit and delete of own messages only; reuse of direct conversations; who subcontractors may message; group rename rights and muting; and project topics. Playwright (two users plus iPhone size): a message from the PM appeared live for the superintendent; a photo reply showed inline for the PM and opened full size; a new direct message; the unread badge for the recipient; the project Messages tab; and uploading a 3-page PDF as one document, paging through it in one viewer, then uploading it again as revision 1 of the same document.
 - API integration suite (`npm test` in `apps/api`, against `wrangler dev`): **53/53 passing**. Phase 6 adds 5 tests: equipment visibility, manager-only edits, meter readings that cannot go backwards, double check-out conflicts, check-in rights, inspection tag-out and reservation conflicts; crew scheduling permissions and overlap skipping, own-schedule view, time-off approval rules, manual time entry, overlap and future-date checks, submission locking, return-with-reason, CSV export and clock in/out; daily report versioned saves, photo validation, submitter-cannot-approve and subcontractor visibility; safety redaction, hidden anonymous reporters, anonymous injury reports refused, corrective-action workflow and closing rules; and the new dashboard sections. Phase 5 added 3 tests: server-computed distance, polyline, area and elevation results that ignore forged client values and recompute when points move; point-count and volume validation and measurement permissions; and drawing-overlay visibility, permissions and validation (bad transform, crop, pending or missing revision) with a create, edit and delete round trip. The signed-URL test now tries every alternative final character. Phase 4 added 7 tests: dataset listing and project isolation; unpublished datasets and their files hidden from viewers until published; raw-photo-only datasets awaiting processing and not publishable; other users' uploads cannot be attached; 3D annotations persisting across separate sessions with exact coordinates and camera; private-note isolation; view-only users blocked from annotating and commenting; issues always shared; geometry validation; assignee may resolve but not rewrite; 409 on stale edits; comment notifications; comment delete rights; dashboard widget; and WebSocket room auth, origin and access checks. Phase 3 added 11 tests: pending revisions hidden from view-only users, approval and rejection rules, upload permission, markups persisting across separate sessions/devices with exact geometry, private markup isolation, 409 on stale concurrent edits, author/approver edit rights and official-markup locking, input validation (bounds, style injection, unknown types, invalid assignee), carry-forward on approval, scale calibration, and WebSocket auth, origin and room-access checks. The suite covers auth, lockout, MFA, CSRF, server-side permission enforcement, project visibility, uploads and magic bytes, multipart resume and Range, the document workflow and visibility, signed URLs, restricted employee fields, and scheduled reminders.
 - Web: strict TypeScript typecheck and production build pass.
 - Browser walkthroughs with Playwright: login, dashboard (light and dark), projects, Gantt, mobile layout, administration, document library, upload, document detail, employee directory and profile.

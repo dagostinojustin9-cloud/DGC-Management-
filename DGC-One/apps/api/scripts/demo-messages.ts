@@ -85,6 +85,13 @@ for (const c of convs) {
     created_by: c.msgs[0]?.[0] ?? null, created_at: ago(Math.max(...c.msgs.map((m) => m[1])) + 5), last_message_at: last,
   });
   for (const u of c.members ?? []) insert('conversation_members', { conversation_id: c.id, user_id: u, joined_at: ago(5000), last_read_at: u === c.msgs[0]?.[0] ? ago(Math.max(...c.msgs.map((m) => m[1]))) : null });
+  // Project team members have read everything except the last two messages, so the demo looks lived-in.
+  if (c.kind === 'project' && c.msgs.length > 2) {
+    const readUpTo = ago(c.msgs[c.msgs.length - 2][1] + 1);
+    sql.push(
+      `INSERT OR REPLACE INTO conversation_members (conversation_id, user_id, joined_at, last_read_at) SELECT ${q(c.id)}, user_id, ${q(ago(5000))}, ${q(readUpTo)} FROM project_members WHERE project_id = ${q(c.project)};`,
+    );
+  }
   c.msgs.forEach(([u, min, body], i) => insert('messages', { id: `msg_demo_${c.id.slice(9)}_${i}`, conversation_id: c.id, user_id: u, body, created_at: ago(min) }));
 }
 

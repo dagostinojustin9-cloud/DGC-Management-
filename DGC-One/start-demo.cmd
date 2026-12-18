@@ -5,12 +5,18 @@ set WRANGLER_SEND_METRICS=false
 echo Installing packages (first run only takes a few minutes)...
 call npm install --no-audit --no-fund || goto :err
 if not exist apps\api\.dev.vars node -e "const c=require('crypto');require('fs').writeFileSync('apps/api/.dev.vars','ENCRYPTION_KEY='+c.randomBytes(32).toString('base64')+'\n')"
+echo Updating the local database...
+call npm --workspace @dgc/api run db:migrate:local || goto :err
 if not exist apps\api\.wrangler\demo-ready (
-  echo Creating the local database and fictional demo data...
-  call npm --workspace @dgc/api run db:migrate:local || goto :err
+  echo Loading fictional demo data...
   call npm run db:seed:local || goto :err
   if not exist apps\api\.wrangler mkdir apps\api\.wrangler
   type nul > apps\api\.wrangler\demo-ready
+  type nul > apps\api\.wrangler\demo-messages-ready
+)
+if not exist apps\api\.wrangler\demo-messages-ready (
+  call npm --workspace @dgc/api run db:seed:messages:local || goto :err
+  type nul > apps\api\.wrangler\demo-messages-ready
 )
 if not exist apps\web\dist\index.html call npm --workspace @dgc/web run build
 echo.

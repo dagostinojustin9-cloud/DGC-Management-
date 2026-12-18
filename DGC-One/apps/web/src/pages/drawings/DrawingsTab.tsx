@@ -533,7 +533,8 @@ function UploadDrawingsModal({ projectId, sets, canPublish, onClose }: { project
   function changeMode(m: 'new' | 'revision', setId = meta.setId) {
     setMode(m);
     const sid = m === 'revision' ? setId || docs[0]?.setId || '' : '';
-    setMeta((x) => ({ ...x, setId: sid, revision: m === 'revision' ? nextRev(x.revision) : '0' }));
+    const cur = docs.find((x) => x.setId === sid)?.sheets.find((x) => x.current_revision)?.current_revision ?? '0';
+    setMeta((x) => ({ ...x, setId: sid, revision: m === 'revision' ? nextRev(cur) : '0' }));
     if (pages) setPages(assign(pages, m, sid));
   }
 

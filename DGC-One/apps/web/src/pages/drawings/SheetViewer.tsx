@@ -819,7 +819,7 @@ export function SheetViewer({ projectId, sheetId, sheets, doc }: Props) {
             {sheets.map((s, i) => (
               <Link key={s.id} to={href(s.id)} className={`viewer-sheet ${s.id === sheetId ? 'active' : ''}`}>
                 <strong>{doc && isAutoNumber(s.number) ? `Page ${i + 1}` : s.number}</strong>
-                <span className="truncate">{doc && isAutoNumber(s.number) ? (/^Sheet \d+$/.test(s.title) ? '' : s.title) : s.title}</span>
+                <span className="truncate">{doc && isAutoNumber(s.number) ? (/^(Sheet|Page) \d+$/.test(s.title) ? '' : s.title) : s.title}</span>
                 {s.open_issues > 0 && <span className="small" style={{ color: 'var(--danger)' }}>{s.open_issues} open</span>}
               </Link>
             ))}

@@ -9,6 +9,7 @@ import {
   HardHat,
   Truck,
   LayoutDashboard,
+  MessageSquare,
   FileText,
   Users,
   LogOut,
@@ -28,6 +29,7 @@ import { useAuth, useSignOut, useUser } from '../lib/auth';
 import { timeAgo } from '../lib/format';
 import { currentTheme, setTheme } from '../lib/theme';
 import { Avatar } from './ui';
+import { useUnreadMessages } from '../lib/messages';
 
 export interface NavItem {
   to: string;
@@ -36,19 +38,21 @@ export interface NavItem {
   perm?: Permission;
   anyPerm?: Permission[];
   section: string;
+  badge?: 'messages';
 }
 
 /** Navigation shows only modules that are built and that the user is allowed to use. */
 export const NAV: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view', section: 'Overview' },
-  { to: '/projects', label: 'Projects', icon: Building2, section: 'Overview' },
-  { to: '/documents', label: 'Documents', icon: FileText, perm: 'documents.view', section: 'Overview' },
-  { to: '/daily-reports', label: 'Daily Reports', icon: ClipboardList, perm: 'daily_reports.view', section: 'Field' },
-  { to: '/schedule', label: 'Crew Schedule', icon: CalendarDays, anyPerm: ['schedule.view', 'timesheets.self'], section: 'Field' },
-  { to: '/timesheets', label: 'Timesheets', icon: Clock, anyPerm: ['timesheets.self', 'timesheets.approve'], section: 'Field' },
-  { to: '/equipment', label: 'Equipment', icon: Truck, perm: 'equipment.view', section: 'Field' },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view', section: 'Projects' },
+  { to: '/projects', label: 'Projects', icon: Building2, section: 'Projects' },
+  { to: '/messages', label: 'Messages', icon: MessageSquare, perm: 'messages.use', section: 'Projects', badge: 'messages' },
+  { to: '/documents', label: 'Documents', icon: FileText, perm: 'documents.view', section: 'Projects' },
+  { to: '/daily-reports', label: 'Daily Reports', icon: ClipboardList, perm: 'daily_reports.view', section: 'Projects' },
   { to: '/safety', label: 'Safety', icon: HardHat, anyPerm: ['safety.view', 'safety.submit'], section: 'Field' },
-  { to: '/employees', label: 'Employees', icon: Users, perm: 'employees.view', section: 'Company' },
+  { to: '/equipment', label: 'Equipment', icon: Truck, perm: 'equipment.view', section: 'Field' },
+  { to: '/schedule', label: 'Crew Schedule', icon: CalendarDays, anyPerm: ['schedule.view', 'timesheets.self'], section: 'Team' },
+  { to: '/timesheets', label: 'Timesheets', icon: Clock, anyPerm: ['timesheets.self', 'timesheets.approve'], section: 'Team' },
+  { to: '/employees', label: 'Employees', icon: Users, perm: 'employees.view', section: 'Team' },
   {
     to: '/admin',
     label: 'Administration',
@@ -232,6 +236,8 @@ export function Layout({ children }: { children?: ReactNode }) {
   useEffect(() => setNavOpen(false), [loc.pathname]);
 
   const items = NAV.filter((n) => (!n.perm || can(n.perm)) && (!n.anyPerm || n.anyPerm.some(can)));
+  const unreadQ = useUnreadMessages(can('messages.use'));
+  const unreadMessages = unreadQ.data?.unread ?? 0;
   const sections = [...new Set(items.map((i) => i.section))];
 
   return (
@@ -274,6 +280,7 @@ export function Layout({ children }: { children?: ReactNode }) {
               .map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                   <i.icon size={17} /> {i.label}
+                  {i.badge === 'messages' && unreadMessages > 0 && <span className="nav-badge" aria-label={`${unreadMessages} unread`}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
                 </NavLink>
               ))}
           </div>
