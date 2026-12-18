@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellOff, Building2, Camera, Download, FileText, Hash, MessageSquare, Paperclip, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { del, get, patch, post } from '../../lib/api';
 import { useUser } from '../../lib/auth';
 import { useRoom } from '../../lib/collab';
@@ -110,7 +110,9 @@ function ConversationList({ activeId, hrefFor, projectId, onSelect }: { activeId
   const user = useUser();
   const [filter, setFilter] = useState<'all' | 'project' | 'people'>('all');
   const [search, setSearch] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [sp] = useSearchParams();
+  // ?new=1 (from the header's New menu) opens the new-conversation dialog straight away.
+  const [creating, setCreating] = useState(() => !projectId && sp.get('new') === '1');
   const nav = useNavigate();
   const q = useQuery({
     queryKey: ['conversations', projectId ?? 'all'],

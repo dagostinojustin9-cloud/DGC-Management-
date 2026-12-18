@@ -628,3 +628,23 @@ textarea.input.composer-input { flex: 1; resize: none; min-height: 38px; max-hei
 .assistant-composer { display: flex; gap: 8px; align-items: flex-end; }
 .assistant-composer textarea.input { flex: 1; min-height: 44px; resize: vertical; }
 @media (max-width: 720px) { .assistant-turn { max-width: 100%; } .assistant-composer { position: sticky; bottom: 0; background: var(--bg); padding: 8px 0; } }
+
+/* Header quick tools */
+.new-menu { position: relative; }
+.new-btn { width: auto !important; padding: 0 10px; gap: 4px; display: inline-flex; align-items: center; }
+.clock-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; margin-right: 4px; }
+.clock-chip:hover { background: rgba(255,255,255,.18); }
+.clock-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+.clock-chip.break .dot { background: #fbbf24; }
+
+/* Phone bottom bar */
+.bottom-nav { display: none; }
+@media (max-width: 720px) {
+  .bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  .bottom-link { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; font: inherit; font-size: 11px; color: var(--text-2); background: none; border: 0; text-decoration: none; cursor: pointer; }
+  .bottom-link.active { color: var(--brand); font-weight: 600; }
+  .bottom-link:hover { text-decoration: none; }
+  .bottom-icon { position: relative; display: inline-flex; }
+  .bottom-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--brand); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+  .shell:has(.bottom-nav) .main { padding-bottom: calc(72px + env(safe-area-inset-bottom)) !important; }
+}

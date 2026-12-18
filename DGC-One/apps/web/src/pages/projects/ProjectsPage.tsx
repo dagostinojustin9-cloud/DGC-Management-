@@ -41,7 +41,7 @@ export default function ProjectsPage() {
   const nav = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => params.get('new') === '1');
 
   const query = useQuery({
     queryKey: ['projects', status, params.get('q') ?? ''],

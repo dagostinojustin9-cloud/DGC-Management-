@@ -31,6 +31,7 @@ import { timeAgo } from '../lib/format';
 import { currentTheme, setTheme } from '../lib/theme';
 import { Avatar } from './ui';
 import { useUnreadMessages } from '../lib/messages';
+import { BottomNav, ClockChip, NewMenu } from './QuickBar';
 
 export interface NavItem {
   to: string;
@@ -264,6 +265,8 @@ export function Layout({ children }: { children?: ReactNode }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects, people…" aria-label="Search" />
         </form>
         <div className="header-actions">
+          <ClockChip />
+          <NewMenu />
           <Notifications />
           {can('admin.settings') && (
             <button className="hbtn hide-sm" onClick={() => nav('/admin/settings')} aria-label="Company settings">
@@ -291,6 +294,7 @@ export function Layout({ children }: { children?: ReactNode }) {
       <main className="main" id="main">
         {children ?? <Outlet />}
       </main>
+      <BottomNav unread={unreadMessages} onMenu={() => setNavOpen(true)} />
     </div>
   );
 }

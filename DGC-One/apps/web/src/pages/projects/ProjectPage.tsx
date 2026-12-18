@@ -1,6 +1,6 @@
 import { PROJECT_ROLES, PROJECT_STATUS_LABELS, type Permission, type ProjectStatus } from '@dgc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil, Plus, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import { ContactActions } from '../../components/Contact';
 import { Suspense, useState } from 'react';
 import { Link, NavLink, Route, Routes, useParams } from 'react-router-dom';
@@ -530,6 +530,11 @@ export default function ProjectPage() {
         }
         actions={
           <>
+            {can('ai.use') && (
+              <Link className="btn" to={`/assistant?project=${p.id}`} title="Ask the AI assistant about this project">
+                <Sparkles size={15} /> <span className="hide-sm">Ask assistant</span>
+              </Link>
+            )}
             {can('projects.edit') && (
               <button className="btn" onClick={() => setEditing(true)}>
                 <Pencil size={15} /> Edit
