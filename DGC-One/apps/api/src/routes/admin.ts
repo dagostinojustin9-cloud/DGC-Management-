@@ -434,6 +434,14 @@ const SETTING_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'company.short_name': z.string().min(1).max(20),
   'company.address': z.string().max(300),
   'company.phone': z.string().max(40),
+  'company.timezone': z.string().max(64).refine((tz) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Unknown time zone'),
   'branding.primary_color': z.string().regex(/^#[0-9a-fA-F]{6}$/),
   'security.mfa_required_roles': z.array(z.string().max(40)).max(20),
   'security.session_idle_minutes': z.number().int().min(15).max(1440),

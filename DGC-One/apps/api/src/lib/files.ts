@@ -207,9 +207,10 @@ const PURPOSE_VIEW_PERM: Partial<Record<FilePurpose, Permission>> = {
  * fall through to the default project/permission rule.
  */
 type Checker = (env: Env, user: AuthUser, f: FileRow) => Promise<boolean | undefined>;
-const checkers: Partial<Record<FilePurpose, Checker>> = {};
+const checkers: Partial<Record<FilePurpose, Checker[]>> = {};
+/** Several modules may register checkers for one purpose; the first definite answer wins. */
 export function registerFileChecker(p: FilePurpose, c: Checker) {
-  checkers[p] = c;
+  (checkers[p] ??= []).push(c);
 }
 
 /** Authorize reading a file. Throws 404 so file existence is not leaked. */
@@ -217,8 +218,7 @@ export async function assertCanReadFile(env: Env, user: AuthUser, f: FileRow): P
   if (f.status === 'quarantined' || f.scan_status === 'infected') throw new HttpError(403, 'This file was blocked by malware scanning.', 'quarantined');
   if (f.uploaded_by === user.id) return;
   if (f.status !== 'ready') throw new HttpError(404, 'File not found.', 'not_found');
-  const extra = checkers[f.purpose];
-  if (extra) {
+  for (const extra of checkers[f.purpose] ?? []) {
     const r = await extra(env, user, f);
     if (r === true) return;
     if (r === false) throw new HttpError(404, 'File not found.', 'not_found');

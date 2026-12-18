@@ -27,11 +27,18 @@ export function SettingsPage() {
   }
   return (
     <div className="stack" style={{ maxWidth: 900 }}>
-      <Panel title="Company" footer={<button className="btn btn-primary" onClick={() => save(['company.name', 'company.short_name', 'company.address', 'company.phone'])}>Save</button>}>
+      <Panel title="Company" footer={<button className="btn btn-primary" onClick={() => save(['company.name', 'company.short_name', 'company.address', 'company.phone', 'company.timezone'])}>Save</button>}>
         <div className="form-grid">
           <Field label="Legal company name" full><input className="input" value={str('company.name')} onChange={(e) => setS({ ...s, 'company.name': e.target.value })} /></Field>
           <Field label="Short name"><input className="input" value={str('company.short_name')} onChange={(e) => setS({ ...s, 'company.short_name': e.target.value })} /></Field>
           <Field label="Main phone"><input className="input" value={str('company.phone')} onChange={(e) => setS({ ...s, 'company.phone': e.target.value })} /></Field>
+          <Field label="Time zone" hint="Used for work dates on timesheets, schedules and daily reports.">
+            <select className="input" value={str('company.timezone') || 'America/New_York'} onChange={(e) => setS({ ...s, 'company.timezone': e.target.value })}>
+              {['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'].map((z) => (
+                <option key={z}>{z}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Office address" full hint="Printed on exported PDF reports"><input className="input" value={str('company.address')} onChange={(e) => setS({ ...s, 'company.address': e.target.value })} /></Field>
         </div>
       </Panel>

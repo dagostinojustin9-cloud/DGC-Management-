@@ -116,3 +116,22 @@ export function visibleProjectsClause(user: AuthUser): { sql: string; binds: unk
     binds: [user.id],
   };
 }
+
+/**
+ * Active users who hold a company-level permission (through their role or an
+ * allow override, and not denied by an override). Used to pick notification recipients.
+ */
+export async function usersWithPermission(db: D1Database, p: Permission, excludeId = ''): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `SELECT u.id FROM users u
+        WHERE u.status = 'active' AND u.id != ?
+          AND (EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = u.role_id AND rp.permission = ?)
+               OR EXISTS (SELECT 1 FROM user_permission_overrides o WHERE o.user_id = u.id AND o.permission = ? AND o.effect = 'allow'))
+          AND NOT EXISTS (SELECT 1 FROM user_permission_overrides o WHERE o.user_id = u.id AND o.permission = ? AND o.effect = 'deny')
+        LIMIT 200`,
+    )
+    .bind(excludeId, p, p, p)
+    .all<{ id: string }>();
+  return rows.results.map((r) => r.id);
+}

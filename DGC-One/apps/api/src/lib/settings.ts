@@ -3,6 +3,8 @@ export const DEFAULT_SETTINGS = {
   'company.short_name': 'DGC',
   'company.address': '',
   'company.phone': '',
+  /** IANA time zone used for work dates (timesheets, schedules, daily reports). */
+  'company.timezone': 'America/New_York',
   'branding.primary_color': '#7A1F2B',
   'security.mfa_required_roles': [] as string[],
   'security.session_idle_minutes': 720,
