@@ -146,6 +146,14 @@ if (!rolesOnly) {
   insert('project_subcontractors', { project_id: 'prj_demo_medical', subcontractor_id: 'sub_demo_concrete', scope: 'Foundations, slab on grade, site concrete', start_date: d(-100), end_date: d(30) });
   insert('project_subcontractors', { project_id: 'prj_demo_medical', subcontractor_id: 'sub_demo_steel', scope: 'Structural steel and metal deck', start_date: d(-20), end_date: d(45) });
   insert('project_subcontractors', { project_id: 'prj_demo_medical', subcontractor_id: 'sub_demo_electric', scope: 'Electrical and low voltage', start_date: d(20), end_date: d(170) });
+  {
+    const now = new Date().toISOString();
+    const contact = (id: string, name: string, company: string, role: string, email: string | null, phone: string | null, mobile: string | null, notes: string) =>
+      insert('project_contacts', { id, project_id: 'prj_demo_medical', name, company, role, email, phone, mobile, notes, is_demo: 1, created_at: now, updated_at: now });
+    contact('pct_demo_1', 'Morgan Reyes (Demo)', 'Riverside Health Partners (Demo)', 'owner', 'morgan.reyes@example.com', '(413) 555-0142', '(413) 555-0198', "Owner's representative. Prefers a call before 10 AM.");
+    contact('pct_demo_2', 'Taylor Brooks (Demo)', 'Brooks Lane Architects (Demo)', 'architect', 'tbrooks@example.com', '(413) 555-0110', null, 'Send RFIs by email, copy the PM.');
+    contact('pct_demo_3', 'Jordan Ellis (Demo)', 'City Building Department (Demo)', 'inspector', null, '(413) 555-0177', null, 'Schedule inspections 48 hours ahead.');
+  }
   insert('project_subcontractors', { project_id: 'prj_demo_warehouse', subcontractor_id: 'sub_demo_site', scope: 'Earthwork, utilities, paving', start_date: d(-200), end_date: d(30) });
   insert('project_subcontractors', { project_id: 'prj_demo_warehouse', subcontractor_id: 'sub_demo_concrete', scope: 'Slab and dock pits', start_date: d(-150), end_date: d(-60) });
 

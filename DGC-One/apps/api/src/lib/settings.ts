@@ -11,6 +11,17 @@ export const DEFAULT_SETTINGS = {
   'timecards.geofence_meters': 400,
   'timecards.require_location': false,
   'timecards.require_cost_code': false,
+  /** Public address of this DGC One site, used to build links in emails and texts (e.g. https://one.example.com). */
+  'app.public_url': '',
+  /** Email / text delivery of notifications. 'none' = off (nothing leaves the system). */
+  'notify.email_provider': 'none' as 'none' | 'resend' | 'webhook',
+  'notify.sms_provider': 'none' as 'none' | 'twilio' | 'webhook',
+  'notify.email_from': '',
+  'notify.sms_from': '',
+  /** HTTPS endpoint of a company relay (e.g. Power Automate / Logic App) for the 'webhook' provider. */
+  'notify.webhook_url': '',
+  /** When false (default) emails and texts carry only the title and a link, never message text. */
+  'notify.include_details': false,
   'branding.primary_color': '#7A1F2B',
   'security.mfa_required_roles': [] as string[],
   'security.session_idle_minutes': 720,

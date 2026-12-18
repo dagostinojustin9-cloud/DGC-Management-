@@ -10,3 +10,8 @@ ENTRA_CLIENT_SECRET=
 AI_PROVIDER_API_KEY=
 # Local testing only: raise the per-IP sign-in limit so automated tests are not throttled
 LOGIN_IP_LIMIT=
+# Optional email / text-message providers (see docs/EMAIL-AND-TEXT.md). Leave blank to keep delivery off.
+RESEND_API_KEY=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+NOTIFY_WEBHOOK_SECRET=

@@ -1,6 +1,7 @@
 import { PROJECT_ROLES, PROJECT_STATUS_LABELS, type Permission, type ProjectStatus } from '@dgc/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil, Plus, Trash2, UserPlus } from 'lucide-react';
+import { ContactActions } from '../../components/Contact';
 import { Suspense, useState } from 'react';
 import { Link, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import { del, get, patch, post, put } from '../../lib/api';
@@ -11,6 +12,29 @@ import { ProjectFormModal, usePeople } from './ProjectForm';
 import { statusTone } from './ProjectsPage';
 import { ScheduleTab, type Milestone } from './Schedule';
 import { PROJECT_TABS } from './tabs';
+
+export interface ProjectContact {
+  id: string;
+  name: string;
+  company: string | null;
+  role: string;
+  email: string | null;
+  phone: string | null;
+  mobile: string | null;
+  notes: string | null;
+  is_demo: number;
+}
+
+export const CONTACT_ROLES: Record<string, string> = {
+  owner: "Owner / owner's rep",
+  architect: 'Architect',
+  engineer: 'Engineer',
+  inspector: 'Inspector',
+  supplier: 'Supplier',
+  consultant: 'Consultant',
+  utility: 'Utility',
+  other: 'Other',
+};
 
 export interface ProjectDetail {
   project: {
@@ -39,8 +63,9 @@ export interface ProjectDetail {
     cover_photo_url: string | null;
     created_at: string;
   };
-  members: { id: string; name: string; title: string | null; email: string; phone: string | null; project_role: string; company_role: string }[];
-  subcontractors: { id: string; company_name: string; trade: string | null; contact_name: string | null; phone: string | null; scope: string | null; start_date: string | null; end_date: string | null }[];
+  members: { id: string; name: string; title: string | null; email: string; phone: string | null; mobile: string | null; project_role: string; company_role: string }[];
+  subcontractors: { id: string; company_name: string; trade: string | null; contact_name: string | null; phone: string | null; email: string | null; scope: string | null; start_date: string | null; end_date: string | null }[];
+  contacts: ProjectContact[];
   milestones: Milestone[];
   taskCounts: { tasks: number; tasks_done: number | null; tasks_overdue: number | null };
   access: { projectRole: string | null; member: boolean; permissions: Permission[] };
@@ -168,7 +193,7 @@ function Team({ data }: { data: ProjectDetail }) {
               <tr>
                 <th>Name</th>
                 <th className="hide-sm">Title</th>
-                <th className="hide-sm">Contact</th>
+                <th>Contact</th>
                 <th>Project role</th>
                 {canManage && <th />}
               </tr>
@@ -178,9 +203,8 @@ function Team({ data }: { data: ProjectDetail }) {
                 <tr key={m.id}>
                   <td style={{ fontWeight: 500 }}>{m.name}</td>
                   <td className="hide-sm">{m.title ?? '—'}</td>
-                  <td className="hide-sm small">
-                    <div>{m.email}</div>
-                    <div className="muted">{m.phone}</div>
+                  <td>
+                    <ContactActions name={m.name} phone={m.phone} mobile={m.mobile} email={m.email} />
                   </td>
                   <td>
                     {canManage ? (
@@ -219,7 +243,7 @@ function Team({ data }: { data: ProjectDetail }) {
                   <th>Company</th>
                   <th>Trade</th>
                   <th className="hide-sm">Scope</th>
-                  <th className="hide-sm">Contact</th>
+                  <th>Contact</th>
                   <th className="hide-sm">On site</th>
                 </tr>
               </thead>
@@ -229,8 +253,11 @@ function Team({ data }: { data: ProjectDetail }) {
                     <td style={{ fontWeight: 500 }}>{s.company_name}</td>
                     <td>{s.trade ?? '—'}</td>
                     <td className="hide-sm">{s.scope ?? '—'}</td>
-                    <td className="hide-sm small">
-                      {s.contact_name} <span className="muted">{s.phone}</span>
+                    <td className="small">
+                      <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                        <span className="hide-sm">{s.contact_name}</span>
+                        <ContactActions name={s.contact_name || s.company_name} phone={s.phone} email={s.email} />
+                      </div>
                     </td>
                     <td className="hide-sm small nowrap">
                       {fmtDate(s.start_date)} – {fmtDate(s.end_date)}
@@ -242,8 +269,126 @@ function Team({ data }: { data: ProjectDetail }) {
           </div>
         )}
       </Panel>
+      {data.access.projectRole !== 'subcontractor' && <OutsideContacts data={data} />}
       {adding && <AddMemberModal projectId={p.id} existing={data.members.map((m) => m.id)} onClose={() => setAdding(false)} />}
     </div>
+  );
+}
+
+function OutsideContacts({ data }: { data: ProjectDetail }) {
+  const p = data.project;
+  const canEdit = data.access.permissions.includes('projects.edit');
+  const [editing, setEditing] = useState<ProjectContact | 'new' | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remove = useMutation({
+    mutationFn: (id: string) => del(`/api/projects/${p.id}/contacts/${id}`),
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ['project', p.id] }), toast('Contact removed')),
+    onError: (e) => toast(errMsg(e), true),
+  });
+  return (
+    <Panel
+      title={`Outside contacts (${data.contacts.length})`}
+      flush
+      actions={canEdit && <button className="btn btn-sm btn-primary" onClick={() => setEditing('new')}><Plus size={14} /> Add contact</button>}
+    >
+      {!data.contacts.length ? (
+        <Empty title="No outside contacts yet">Keep the owner's rep, architect, engineers, inspectors and suppliers here so anyone on the job can call, text or email them in one tap.</Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th className="hide-sm">Role</th>
+                <th>Contact</th>
+                <th className="hide-sm">Notes</th>
+                {canEdit && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {data.contacts.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <div style={{ fontWeight: 500 }}>{c.name}</div>
+                    <div className="small muted">{c.company}{c.company ? ' · ' : ''}<span className="show-sm-inline">{CONTACT_ROLES[c.role] ?? c.role}</span></div>
+                  </td>
+                  <td className="hide-sm">{CONTACT_ROLES[c.role] ?? c.role}</td>
+                  <td>
+                    <ContactActions name={c.name} phone={c.phone} mobile={c.mobile} email={c.email} />
+                  </td>
+                  <td className="hide-sm small muted" style={{ maxWidth: 320 }}>{c.notes}</td>
+                  {canEdit && (
+                    <td className="right nowrap">
+                      <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={14} /></button>
+                      <button className="btn btn-sm btn-ghost btn-icon" aria-label={`Remove ${c.name}`} onClick={() => confirm(`Remove ${c.name} from this project's contacts?`) && remove.mutate(c.id)}><Trash2 size={14} /></button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing && <ContactModal projectId={p.id} contact={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    </Panel>
+  );
+}
+
+function ContactModal({ projectId, contact, onClose }: { projectId: string; contact: ProjectContact | null; onClose: () => void }) {
+  const [f, setF] = useState({
+    name: contact?.name ?? '',
+    company: contact?.company ?? '',
+    role: contact?.role ?? 'owner',
+    email: contact?.email ?? '',
+    phone: contact?.phone ?? '',
+    mobile: contact?.mobile ?? '',
+    notes: contact?.notes ?? '',
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const payload = { ...f, company: f.company || null, email: f.email || null, phone: f.phone || null, mobile: f.mobile || null, notes: f.notes || null };
+      if (contact) await patch(`/api/projects/${projectId}/contacts/${contact.id}`, payload);
+      else await post(`/api/projects/${projectId}/contacts`, payload);
+      qc.invalidateQueries({ queryKey: ['project', projectId] });
+      toast(contact ? 'Contact updated' : 'Contact added');
+      onClose();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={contact ? 'Edit contact' : 'Add outside contact'}
+      onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={!f.name.trim() || busy} onClick={save}>{contact ? 'Save' : 'Add contact'}</button></>}
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        {err && <div className="alert alert-danger">{err}</div>}
+        <div className="grid grid-2">
+          <Field label="Name"><input className="input" value={f.name} onChange={set('name')} autoFocus /></Field>
+          <Field label="Role">
+            <select className="input" value={f.role} onChange={set('role')}>
+              {Object.entries(CONTACT_ROLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="Company" full><input className="input" value={f.company} onChange={set('company')} /></Field>
+          <Field label="Mobile" hint="Used for call and text"><input className="input" type="tel" value={f.mobile} onChange={set('mobile')} placeholder="(413) 555-0123" /></Field>
+          <Field label="Office phone"><input className="input" type="tel" value={f.phone} onChange={set('phone')} placeholder="(413) 555-0100 ext 12" /></Field>
+          <Field label="Email" full><input className="input" type="email" value={f.email} onChange={set('email')} /></Field>
+          <Field label="Notes" full><textarea className="input" rows={2} value={f.notes} onChange={set('notes')} placeholder="Best time to call, who to copy…" /></Field>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -416,7 +561,7 @@ export default function ProjectPage() {
           </NavLink>
         ))}
         <NavLink to="team" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>
-          Team
+          Team &amp; contacts
         </NavLink>
         <NavLink to="activity" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>
           Activity

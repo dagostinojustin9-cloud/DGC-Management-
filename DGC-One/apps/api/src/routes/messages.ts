@@ -299,7 +299,7 @@ messageRoutes.get('/conversations/:id', async (c) => {
     }
   }
   let project: { id: string; name: string; number: string | null } | null = null;
-  let members: { id: string; name: string; title: string | null }[] = [];
+  let members: { id: string; name: string; title: string | null; email?: string | null; phone?: string | null; mobile?: string | null }[] = [];
   if (conv.kind === 'project') {
     project = await db.prepare('SELECT id, name, number FROM projects WHERE id = ?').bind(conv.project_id).first();
     const team = await db
@@ -313,6 +313,16 @@ messageRoutes.get('/conversations/:id', async (c) => {
       .bind(conv.id)
       .all<{ id: string; name: string; title: string | null }>();
     members = ms.results;
+  }
+  // Work phone / email for tap-to-call in direct and group conversations (employees only, like the directory).
+  if (conv.kind !== 'project' && !user.isSubcontractor && members.length) {
+    const ids = members.map((m) => m.id);
+    const contacts = await db
+      .prepare(`SELECT id, email, phone, mobile FROM users WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .bind(...ids)
+      .all<{ id: string; email: string; phone: string | null; mobile: string | null }>();
+    const by = new Map(contacts.results.map((r) => [r.id, r]));
+    members = members.map((m) => ({ ...m, email: by.get(m.id)?.email ?? null, phone: by.get(m.id)?.phone ?? null, mobile: by.get(m.id)?.mobile ?? null }));
   }
   const me = await db.prepare('SELECT last_read_at, muted FROM conversation_members WHERE conversation_id = ? AND user_id = ?').bind(conv.id, user.id).first<{ last_read_at: string | null; muted: number }>();
   return c.json({

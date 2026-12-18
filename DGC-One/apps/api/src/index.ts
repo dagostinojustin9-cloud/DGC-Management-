@@ -9,6 +9,7 @@ import { notificationRoutes } from './routes/notifications';
 import { registerModuleRoutes } from './routes/modules';
 import { signedFileRoutes } from './routes/files';
 import { runFrequentJobs, runScheduledJobs } from './jobs';
+import { deliverPending } from './lib/delivery';
 
 export { CollabRoom } from './collab';
 
@@ -26,6 +27,17 @@ app.route('/api/files/s', signedFileRoutes);
 // Everything else under /api requires a signed-in user.
 const api = new Hono<AppEnv>();
 api.use('*', requireAuth);
+// After any successful change, hand new notifications to email / text delivery in the background.
+api.use('*', async (c, next) => {
+  await next();
+  if (c.req.method !== 'GET' && c.res.status < 400) {
+    try {
+      c.executionCtx.waitUntil(deliverPending(c.env).catch((e) => console.error('delivery', e)));
+    } catch {
+      /* no execution context (unit tests) */
+    }
+  }
+});
 api.route('/dashboard', dashboardRoutes);
 api.route('/notifications', notificationRoutes);
 api.route('/admin', adminRoutes);

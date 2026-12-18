@@ -359,6 +359,8 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
   .dl { grid-template-columns: 1fr; gap: 2px; }
   .dl dd { margin-bottom: 8px; }
   .hide-sm { display: none !important; }
+  .show-sm-inline { display: inline !important; }
+  .contact-actions .btn-sm.btn-icon { width: 34px; height: 34px; }
   /* Touch-friendly targets */
   .btn { height: 38px; }
   .btn-sm { height: 32px; }
@@ -598,3 +600,11 @@ textarea.input.composer-input { flex: 1; resize: none; min-height: 38px; max-hei
   .day-entry-status, .day-entry-actions { grid-column: auto; }
 }
 .cost-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 12px; }
+
+/* Contact buttons (call / text / email) */
+.show-sm-inline { display: none; }
+.contact-actions { display: inline-flex; gap: 2px; align-items: center; }
+.contact-actions .btn { color: var(--brand); }
+.contact-lines a { color: inherit; }
+.contact-lines a:hover { color: var(--brand); }
+.outbox-body { white-space: pre-wrap; font: inherit; margin: 0; }

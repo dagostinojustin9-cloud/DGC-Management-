@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { del, get, post } from '../lib/api';
+import { del, get, post, put } from '../lib/api';
 import { useAuth, useUser } from '../lib/auth';
 import { fmtDateTime } from '../lib/format';
 import { currentTheme, setTheme } from '../lib/theme';
@@ -28,6 +28,80 @@ function Sessions() {
           ))}
         </tbody>
       </table>
+    </Panel>
+  );
+}
+
+type Mode = 'off' | 'important' | 'all';
+interface Prefs {
+  emailMode: Mode;
+  smsMode: Mode;
+  smsNumber: string | null;
+  email: string;
+  mobile: string | null;
+  textTo: string | null;
+  available: { email: boolean; sms: boolean };
+}
+const MODE_LABEL: Record<Mode, string> = { off: 'Off', important: 'Important only', all: 'Everything' };
+
+function AlertPrefs() {
+  const q = useQuery({ queryKey: ['notification-prefs'], queryFn: () => get<Prefs>('/api/notifications/prefs') });
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<{ emailMode: Mode; smsMode: Mode; smsNumber: string } | null>(null);
+  if (!q.data) return <Panel title="Email & text alerts"><span className="muted small">Loading…</span></Panel>;
+  const d = draft ?? { emailMode: q.data.emailMode, smsMode: q.data.smsMode, smsNumber: q.data.smsNumber ?? '' };
+  const dirty = draft !== null;
+  const save = async () => {
+    try {
+      await put('/api/notifications/prefs', { emailMode: d.emailMode, smsMode: d.smsMode, smsNumber: d.smsNumber.trim() || null });
+      setDraft(null);
+      qc.invalidateQueries({ queryKey: ['notification-prefs'] });
+      toast('Alert settings saved');
+    } catch (e) {
+      toast(errMsg(e), true);
+    }
+  };
+  const Choice = ({ value, onChange, label }: { value: Mode; onChange: (m: Mode) => void; label: string }) => (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {(['off', 'important', 'all'] as Mode[]).map((m) => (
+        <button key={m} type="button" role="radio" aria-checked={value === m} className={`seg-btn ${value === m ? 'active' : ''}`} onClick={() => onChange(m)}>
+          {MODE_LABEL[m]}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <Panel title="Email & text alerts">
+      <div className="stack" style={{ gap: 14 }}>
+        <p className="small muted" style={{ margin: 0 }}>
+          You always see alerts in DGC One. Choose which ones also come to your email or phone. "Important" means direct messages, safety items, approvals,
+          schedule changes and time card reminders. For privacy, emails and texts show only a short title and a link, not the message itself.
+        </p>
+        <div>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <strong>Email</strong>
+            <span className="small muted">{q.data.email}</span>
+          </div>
+          <Choice label="Email alerts" value={d.emailMode} onChange={(m) => setDraft({ ...d, emailMode: m })} />
+          {!q.data.available.email && d.emailMode !== 'off' && <div className="small muted" style={{ marginTop: 6 }}>Email sending isn't set up by your company yet. Your choice is saved and starts working once it is.</div>}
+        </div>
+        <div>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+            <strong>Text messages</strong>
+            <span className="small muted">{q.data.textTo ?? 'No mobile number'}</span>
+          </div>
+          <Choice label="Text alerts" value={d.smsMode} onChange={(m) => setDraft({ ...d, smsMode: m })} />
+          <Field label="Mobile number for texts" hint={q.data.mobile ? `Leave blank to use your directory number (${q.data.mobile}).` : 'Standard message rates may apply.'}>
+            <input className="input" type="tel" inputMode="tel" placeholder="(413) 555-0123" value={d.smsNumber} onChange={(e) => setDraft({ ...d, smsNumber: e.target.value })} />
+          </Field>
+          {!q.data.available.sms && d.smsMode !== 'off' && <div className="small muted">Text sending isn't set up by your company yet. Your choice is saved and starts working once it is.</div>}
+        </div>
+        <div className="row">
+          <button className="btn btn-primary" disabled={!dirty} onClick={save}>Save alert settings</button>
+          {dirty && <button className="btn" onClick={() => setDraft(null)}>Cancel</button>}
+        </div>
+      </div>
     </Panel>
   );
 }
@@ -80,6 +154,7 @@ export default function AccountPage() {
           </Panel>
         </div>
         <div className="stack">
+          <AlertPrefs />
           <Panel title="Change password"><ChangePasswordForm onDone={() => toast('Password changed')} /></Panel>
           <Sessions />
         </div>

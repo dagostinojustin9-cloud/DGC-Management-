@@ -33,6 +33,8 @@ test('project conversations: team posts with photos, outsiders blocked, unread a
   assert.equal(up.status, 201, JSON.stringify(up.data));
   const fid = up.data.id ?? up.data.file?.id;
   assert.equal((await sup.post('/api/messages/conversations/cnv_demo_med/messages', { body: '', fileIds: [] })).status, 400);
+  // Start from a clean slate so the new alert is among the most recent (earlier runs leave many).
+  await pm.post('/api/notifications/read', {});
   const sent = await sup.post('/api/messages/conversations/cnv_demo_med/messages', { body: 'Level 3 deck photo', fileIds: [fid] });
   assert.equal(sent.status, 201);
   // Someone else's upload cannot be attached

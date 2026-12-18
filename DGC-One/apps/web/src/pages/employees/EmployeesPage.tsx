@@ -9,6 +9,7 @@ import { fileUrl, uploadFile } from '../../lib/upload';
 import { Avatar, Badge, DemoBadge, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Panel, errMsg, useToast } from '../../components/ui';
 import { DropZone, UploadList, useUploads } from '../../components/Upload';
 import { ExpiryBadge } from '../documents/DocumentLibrary';
+import { ContactActions } from '../../components/Contact';
 
 interface EmpRow {
   id: string;
@@ -83,13 +84,10 @@ function Directory() {
                     </td>
                     <td className="hide-sm">{e.department ?? '—'}</td>
                     <td className="small">
-                      {e.mobile || e.phone ? (
-                        <a href={`tel:${e.mobile ?? e.phone}`} onClick={(ev) => ev.stopPropagation()}>
-                          {e.mobile ?? e.phone}
-                        </a>
-                      ) : (
-                        '—'
-                      )}
+                      <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                        <span className="hide-sm nowrap">{e.mobile ?? e.phone}</span>
+                        <ContactActions name={e.name} phone={e.phone} mobile={e.mobile} email={e.email} />
+                      </div>
                     </td>
                     <td className="hide-sm">{e.active_projects}</td>
                     <td className="hide-sm">

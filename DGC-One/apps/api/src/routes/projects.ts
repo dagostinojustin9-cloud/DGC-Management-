@@ -1,5 +1,5 @@
 import { PROJECT_ROLES, type ProjectRole } from '@dgc/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { auditStmt } from '../lib/audit';
 import { has, projectAccess, requirePerm, requireProjectPerm, visibleProjectsClause } from '../lib/authz';
@@ -149,7 +149,7 @@ projectRoutes.get('/:id', async (c) => {
   const access = await projectAccess(c.env.DB, user, id);
   const db = c.env.DB;
   const canBudget = access.permissions.has('projects.view_budget');
-  const [proj, members, subs, milestones, counts] = await db.batch([
+  const [proj, members, subs, milestones, counts, contacts] = await db.batch([
     db
       .prepare(
         `SELECT p.*, pm.name AS project_manager_name, su.name AS superintendent_name
@@ -159,14 +159,14 @@ projectRoutes.get('/:id', async (c) => {
       .bind(id),
     db
       .prepare(
-        `SELECT u.id, u.name, u.title, u.email, u.phone, m.project_role, r.name AS company_role
+        `SELECT u.id, u.name, u.title, u.email, u.phone, u.mobile, m.project_role, r.name AS company_role
            FROM project_members m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = u.role_id
           WHERE m.project_id = ? ORDER BY u.name`,
       )
       .bind(id),
     db
       .prepare(
-        `SELECT s.id, s.company_name, s.trade, s.contact_name, s.phone, ps.scope, ps.start_date, ps.end_date
+        `SELECT s.id, s.company_name, s.trade, s.contact_name, s.phone, s.email, ps.scope, ps.start_date, ps.end_date
            FROM project_subcontractors ps JOIN subcontractors s ON s.id = ps.subcontractor_id
           WHERE ps.project_id = ? ORDER BY s.company_name`,
       )
@@ -178,6 +178,8 @@ projectRoutes.get('/:id', async (c) => {
            FROM tasks WHERE project_id = ?`,
       )
       .bind(id),
+    // Outside contacts (owner, architect…) are internal: subcontractor accounts do not see them.
+    db.prepare(`SELECT id, name, company, role, email, phone, mobile, notes, is_demo FROM project_contacts WHERE project_id = ? AND ? = 0 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'architect' THEN 1 WHEN 'engineer' THEN 2 ELSE 3 END, name`).bind(id, user.isSubcontractor ? 1 : 0),
   ]);
   const p = proj.results[0] as Record<string, unknown> & { start_date: string | null; estimated_completion_date: string | null };
   if (!canBudget) p.budget_cents = null;
@@ -190,6 +192,7 @@ projectRoutes.get('/:id', async (c) => {
     },
     members: members.results,
     subcontractors: subs.results,
+    contacts: contacts.results,
     milestones: milestones.results,
     taskCounts: counts.results[0],
     access: {
@@ -612,4 +615,75 @@ projectRoutes.get('/:id/cover', async (c) => {
     .first<{ storage_key: string; thumb_key: string | null; content_type: string }>();
   if (!f) throw new HttpError(404, 'No cover photo.');
   return serveObject(c.env, f.storage_key, c.req.raw, { filename: 'cover', contentType: f.content_type, disposition: 'inline', cacheSeconds: 3600 });
+});
+
+// ---- Outside contacts -----------------------------------------------------------------------
+
+const CONTACT_ROLES = ['owner', 'architect', 'engineer', 'inspector', 'supplier', 'consultant', 'utility', 'other'] as const;
+const phoneText = z.string().trim().max(40).regex(/^[0-9+().\-\s x ext]*$/i, 'Phone numbers may contain digits, spaces, + ( ) - and ext').nullable().optional();
+const contactInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  company: z.string().trim().max(160).nullable().optional(),
+  role: z.enum(CONTACT_ROLES).default('other'),
+  email: z.string().trim().max(200).email('Enter a valid email address').nullable().optional().or(z.literal('').transform(() => null)),
+  phone: phoneText,
+  mobile: phoneText,
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+async function contactAccess(c: Context<AppEnv>, write: boolean) {
+  const user = c.get('user');
+  const id = c.req.param('id')!;
+  const access = await projectAccess(c.env.DB, user, id);
+  if (user.isSubcontractor) throw new HttpError(403, 'Project contacts are not available to subcontractor accounts.', 'forbidden');
+  if (write) requireProjectPerm(access, 'projects.edit');
+  return { user, id };
+}
+
+projectRoutes.get('/:id/contacts', async (c) => {
+  const { id } = await contactAccess(c, false);
+  const rows = await c.env.DB.prepare('SELECT id, name, company, role, email, phone, mobile, notes, is_demo FROM project_contacts WHERE project_id = ? ORDER BY name').bind(id).all();
+  return c.json({ items: rows.results });
+});
+
+projectRoutes.post('/:id/contacts', async (c) => {
+  const { user, id } = await contactAccess(c, true);
+  const input = await body(c, contactInput);
+  const cid = newId('pct');
+  const now = nowIso();
+  const db = c.env.DB;
+  await db.batch([
+    db
+      .prepare('INSERT INTO project_contacts (id, project_id, name, company, role, email, phone, mobile, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(cid, id, input.name, input.company || null, input.role, input.email || null, input.phone || null, input.mobile || null, input.notes || null, user.id, now, now),
+    auditStmt(db, { actorId: user.id, action: 'contact.create', entityType: 'project_contact', entityId: cid, projectId: id, summary: `${user.name} added contact ${input.name}` }),
+  ]);
+  return c.json({ id: cid }, 201);
+});
+
+projectRoutes.patch('/:id/contacts/:cid', async (c) => {
+  const { user, id } = await contactAccess(c, true);
+  const cid = c.req.param('cid');
+  const input = await body(c, contactInput);
+  const db = c.env.DB;
+  const r = await db
+    .prepare('UPDATE project_contacts SET name = ?, company = ?, role = ?, email = ?, phone = ?, mobile = ?, notes = ?, updated_at = ? WHERE id = ? AND project_id = ?')
+    .bind(input.name, input.company || null, input.role, input.email || null, input.phone || null, input.mobile || null, input.notes || null, nowIso(), cid, id)
+    .run();
+  if (!r.meta.changes) throw new HttpError(404, 'Contact not found.', 'not_found');
+  await auditStmt(db, { actorId: user.id, action: 'contact.update', entityType: 'project_contact', entityId: cid, projectId: id, summary: `${user.name} updated contact ${input.name}` }).run();
+  return c.json({ ok: true });
+});
+
+projectRoutes.delete('/:id/contacts/:cid', async (c) => {
+  const { user, id } = await contactAccess(c, true);
+  const cid = c.req.param('cid');
+  const db = c.env.DB;
+  const row = await db.prepare('SELECT name FROM project_contacts WHERE id = ? AND project_id = ?').bind(cid, id).first<{ name: string }>();
+  if (!row) throw new HttpError(404, 'Contact not found.', 'not_found');
+  await db.batch([
+    db.prepare('DELETE FROM project_contacts WHERE id = ?').bind(cid),
+    auditStmt(db, { actorId: user.id, action: 'contact.delete', entityType: 'project_contact', entityId: cid, projectId: id, summary: `${user.name} removed contact ${row.name}` }),
+  ]);
+  return c.json({ ok: true });
 });

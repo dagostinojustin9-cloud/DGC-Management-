@@ -1,3 +1,4 @@
+import { deliverPending } from './lib/delivery';
 import type { Env } from './env';
 import { notifyStmt } from './lib/audit';
 import { nowIso } from './lib/util';
@@ -69,7 +70,9 @@ export async function runScheduledJobs(env: Env): Promise<{ sent: number }> {
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires_at < date('now', '-30 days')"),
     db.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(Math.floor(Date.now() / 1000) - 86400),
+    db.prepare("DELETE FROM notification_outbox WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')"),
   ]);
+  await deliverPending(env, 200);
   return { sent };
 }
 
@@ -115,5 +118,7 @@ export async function runFrequentJobs(env: Env): Promise<{ sent: number }> {
       }
     }
   }
+  // Email / text delivery for anything created by scheduled work (or missed by a request).
+  await deliverPending(env, 200);
   return { sent };
 }

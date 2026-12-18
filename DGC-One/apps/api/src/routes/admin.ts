@@ -4,6 +4,7 @@ import type { AppEnv } from '../env';
 import { auditStmt } from '../lib/audit';
 import { requirePerm } from '../lib/authz';
 import { hashPassword, randomToken, validatePasswordStrength } from '../lib/crypto';
+import { channelProblem, compose, deliveryConfig, sendOne, toE164 } from '../lib/delivery';
 import { DEFAULT_SETTINGS, getSettings } from '../lib/settings';
 import { HttpError, clampInt, clientIp, newId, nowIso } from '../lib/util';
 import { body, optText, z } from '../lib/validate';
@@ -447,6 +448,13 @@ const SETTING_SCHEMAS: Record<string, z.ZodTypeAny> = {
   'timecards.geofence_meters': z.number().int().min(50).max(50000),
   'timecards.require_location': z.boolean(),
   'timecards.require_cost_code': z.boolean(),
+  'app.public_url': z.string().max(200).refine((u) => u === '' || /^https?:\/\/[^\s/]+(\/.*)?$/.test(u), 'Must be a web address'),
+  'notify.email_provider': z.enum(['none', 'resend', 'webhook']),
+  'notify.sms_provider': z.enum(['none', 'twilio', 'webhook']),
+  'notify.email_from': z.string().max(200),
+  'notify.sms_from': z.string().max(40),
+  'notify.webhook_url': z.string().max(500).refine((u) => u === '' || /^https?:\/\//.test(u), 'Must be a web address'),
+  'notify.include_details': z.boolean(),
   'branding.primary_color': z.string().regex(/^#[0-9a-fA-F]{6}$/),
   'security.mfa_required_roles': z.array(z.string().max(40)).max(20),
   'security.session_idle_minutes': z.number().int().min(15).max(1440),
@@ -553,4 +561,70 @@ adminRoutes.get('/system', async (c) => {
       aiProviderKey: !!c.env.AI_PROVIDER_API_KEY,
     },
   });
+});
+
+// ---- Email / text delivery ------------------------------------------------------------------
+
+adminRoutes.get('/delivery', async (c) => {
+  requirePerm(c.get('user'), 'admin.settings');
+  const cfg = await deliveryConfig(c.env);
+  const counts = await c.env.DB.prepare(
+    "SELECT channel, status, COUNT(*) AS n FROM notification_outbox WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days') GROUP BY channel, status",
+  ).all<{ channel: string; status: string; n: number }>();
+  return c.json({
+    email: { provider: cfg.emailProvider, problem: channelProblem(c.env, cfg, 'email') },
+    sms: { provider: cfg.smsProvider, problem: channelProblem(c.env, cfg, 'sms') },
+    secrets: {
+      RESEND_API_KEY: !!c.env.RESEND_API_KEY,
+      TWILIO_ACCOUNT_SID: !!c.env.TWILIO_ACCOUNT_SID,
+      TWILIO_AUTH_TOKEN: !!c.env.TWILIO_AUTH_TOKEN,
+      NOTIFY_WEBHOOK_SECRET: !!c.env.NOTIFY_WEBHOOK_SECRET,
+    },
+    lastWeek: counts.results,
+  });
+});
+
+adminRoutes.get('/outbox', async (c) => {
+  requirePerm(c.get('user'), 'admin.settings');
+  const status = c.req.query('status');
+  const where = status && ['sent', 'failed', 'not_configured'].includes(status) ? 'WHERE o.status = ?' : '';
+  const stmt = c.env.DB.prepare(
+    `SELECT o.id, o.channel, o.to_address, o.subject, o.body, o.status, o.provider, o.error, o.created_at, o.sent_at, u.name AS user_name
+       FROM notification_outbox o LEFT JOIN users u ON u.id = o.user_id ${where} ORDER BY o.created_at DESC LIMIT 100`,
+  );
+  const rows = await (where ? stmt.bind(status) : stmt).all();
+  return c.json({ items: rows.results });
+});
+
+adminRoutes.post('/delivery/test', async (c) => {
+  const actor = c.get('user');
+  requirePerm(actor, 'admin.settings');
+  const input = await body(c, z.object({ channel: z.enum(['email', 'sms']), to: z.string().trim().max(200).optional() }));
+  const me = await c.env.DB.prepare('SELECT email, mobile FROM users WHERE id = ?').bind(actor.id).first<{ email: string; mobile: string | null }>();
+  let to: string | null;
+  if (input.channel === 'email') {
+    to = input.to || me?.email || null;
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpError(400, 'Enter a valid email address.', 'validation');
+  } else {
+    to = toE164(input.to || me?.mobile);
+    if (!to) throw new HttpError(400, 'Enter a valid mobile number.', 'validation');
+  }
+  const cfg = await deliveryConfig(c.env);
+  const msg = compose(cfg, { title: 'Test message from DGC One', body: `Sent by ${actor.name} from Settings.`, link: '/' });
+  const r = await sendOne(c.env, cfg, {
+    channel: input.channel,
+    to,
+    subject: input.channel === 'email' ? msg.subject : null,
+    body: input.channel === 'email' ? msg.email : msg.sms,
+    notificationId: null,
+    userId: actor.id,
+  });
+  await auditStmt(c.env.DB, {
+    actorId: actor.id,
+    action: 'delivery.test',
+    entityType: 'settings',
+    summary: `${actor.name} sent a test ${input.channel === 'email' ? 'email' : 'text'} (${r.status})`,
+    ip: clientIp(c.req.raw),
+  }).run();
+  return c.json(r);
 });

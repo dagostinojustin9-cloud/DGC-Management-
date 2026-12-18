@@ -8,6 +8,7 @@ import { useRoom } from '../../lib/collab';
 import { fmtBytes, fmtDate, timeAgo } from '../../lib/format';
 import { attachImagePreviews, fileUrl, uploadFile } from '../../lib/upload';
 import { Avatar, Badge, Empty, ErrorBox, Field, Loading, Modal, errMsg, useToast } from '../../components/ui';
+import { ContactActions } from '../../components/Contact';
 
 // ---------------------------------------------------------------- Types
 
@@ -51,7 +52,7 @@ interface Thread {
     project_id: string | null;
     title: string | null;
     project: { id: string; name: string; number: string | null } | null;
-    members: { id: string; name: string; title: string | null }[];
+    members: { id: string; name: string; title: string | null; email?: string | null; phone?: string | null; mobile?: string | null }[];
     muted: boolean;
   };
   messages: Message[];
@@ -421,6 +422,10 @@ function ConversationView({ id, backTo }: { id: string; backTo?: string }) {
           </div>
         </div>
         <div style={{ flex: 1 }} />
+        {c.kind === 'direct' && (() => {
+          const other = c.members.find((m) => m.id !== user.id);
+          return other && (other.phone || other.mobile || other.email) ? <ContactActions name={other.name} phone={other.phone} mobile={other.mobile} email={other.email} /> : null;
+        })()}
         <div className="presence hide-sm" title={connected ? 'Live' : 'Reconnecting…'}>
           <span className={`dot ${connected ? 'on' : ''}`} />
           {others.slice(0, 4).map((p) => (

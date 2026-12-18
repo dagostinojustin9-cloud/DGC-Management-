@@ -17,6 +17,11 @@ export interface Env {
   ENTRA_CLIENT_ID?: string;
   ENTRA_CLIENT_SECRET?: string;
   AI_PROVIDER_API_KEY?: string;
+  /** Email / text providers (Worker secrets; never stored in the database). */
+  RESEND_API_KEY?: string;
+  TWILIO_ACCOUNT_SID?: string;
+  TWILIO_AUTH_TOKEN?: string;
+  NOTIFY_WEBHOOK_SECRET?: string;
   /** Optional external malware scanner (see docs/SECURITY.md). */
   MALWARE_SCAN_WEBHOOK?: string;
   MALWARE_SCAN_SECRET?: string;

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { get, patch, post, put } from '../../lib/api';
 import { Field, Loading, Panel, errMsg, useToast } from '../../components/ui';
 import { useRoles } from './Users';
+import { DeliverySettings } from './Delivery';
 
 type S = Record<string, unknown>;
 
@@ -63,6 +64,7 @@ export function SettingsPage() {
         </div>
         <CostCodes />
       </Panel>
+      <DeliverySettings s={s} setS={setS} save={save} />
       <Panel title="Branding" footer={<button className="btn btn-primary" onClick={() => save(['branding.primary_color'])}>Save</button>}>
         <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
           <Field label="Primary brand colour" hint="Used on exported reports. The application theme uses the DGC maroon palette.">
