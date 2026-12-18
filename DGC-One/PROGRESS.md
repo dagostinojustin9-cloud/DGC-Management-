@@ -15,8 +15,8 @@ subcontractors marked "(Demo)"). No company systems, devices or paid cloud resou
 | 4 | Drone 3D viewer, 3D annotations | **Complete** |
 | 5 | Drone measurements, comparisons, drawing overlays | Complete |
 | 6 | Equipment, scheduling, timesheets, daily reports, safety | Complete |
-| 7 | Messaging, notifications, subcontractors, materials, IT support | **In progress**: messaging done; subcontractors, materials, IT support to do |
-| 8 | AI features, weather, job-site cameras | Not started |
+| 7 | Messaging, notifications, subcontractors, materials, IT support | **In progress**: messaging, email/text alerts and contacts done; subcontractors, materials, IT support to do |
+| 8 | AI features, weather, job-site cameras | **In progress**: AI assistant done; weather and cameras to do |
 | 9 | Electron desktop app, PWA, offline sync | Not started |
 | 10 | Security testing, performance, documentation, deployment | Not started |
 
@@ -102,7 +102,37 @@ At the owner's request the app now centres on running projects and the people ma
 - Project page has a **Messages** tab, and the dashboard has a **Recent messages** panel.
 - Demo data: `npm run db:seed:messages:local` (included in `db:seed:local`) loads fictional conversations.
 
+### Time cards upgrade (2026-12-18)
+- **Live time clock**: clock in to a project and cost code, start and end breaks, switch jobs mid-day without clocking out, and clock out with a summary of paid time. A running timer and a chip in the header show you're on the clock.
+- **Location stamp (optional)**: location is recorded only at clock-in and clock-out, with consent remembered per device. The distance from the job site is shown, and entries outside the company radius are flagged for review. Nothing is blocked unless an administrator requires location.
+- **Crew clock** for foremen and supervisors (`timesheets.crew`): clock several people in or out at once. Each person is notified, and every crew entry is audited.
+- **Overtime**: weekly overtime (default after 40 h) and optional daily overtime are calculated across each person's whole week. Regular and overtime hours appear on the time card and in approvals.
+- **Cost codes**: company list managed in Settings, with an optional rule that every entry needs one.
+- **Approvals**: weekly totals per person with flags (added by hand, crew entry, outside the job site, long shift) and a call button. Two exports: Payroll detail (CSV) and Job cost summary (CSV).
+- **Reminders**: people still clocked in after 12 hours get a reminder, and after 16 hours their approvers do. Time is never clocked out automatically.
+
+### Phase 7 (part 2) — Phone numbers, email and text alerts
+- **Call / text / email buttons** wherever people appear: directory, project team, subcontractors, outside contacts, direct messages and time card approvals. They open the device's own phone, messages or mail app.
+- **Outside contacts** on every project (owner's rep, architect, engineer, inspector, supplier…), with notes such as "call before 10 AM". Managers can edit them. Subcontractor accounts cannot see them.
+- **Email and text alerts**: each person chooses Off / Important only / Everything for email and for texts, and can set a texting number. Delivery goes through Resend, Twilio or a signed company relay such as Power Automate. It is **off until an administrator configures a provider**; keys are Worker secrets only. By default only a short title and a link leave DGC One.
+- **Admin outbox** listing every email or text as Sent, Failed or "Not sent – no provider", plus test sends. Kept 90 days. See `docs/EMAIL-AND-TEXT.md`.
+
+### Phase 8 (part 1) — AI assistant
+- **Assistant** page (ChatGPT, Claude or any OpenAI-compatible service such as Azure OpenAI). It has suggested prompts for PMs (weekly summary, what's behind schedule, owner update email, OAC agenda, RFI draft, 3-week look-ahead), follow-up questions and copy buttons. Each project has an "Ask assistant" button.
+- **Off until an administrator turns it on**; the key is the `AI_PROVIDER_API_KEY` Worker secret.
+- **Project information is sent only** when the company has authorized it AND the person ticks "Include this project's…" for that question. The briefing contains only what that person can already see, and each use is audited.
+- Questions and answers are not stored; the usage log keeps only metadata. Daily limit per person. See `docs/AI-ASSISTANT.md`.
+
+### Ease of use
+- Header **New** menu (message someone, daily report, clock in/out, ask the assistant, new project), the clock chip, and a **phone bottom bar** (Home, Projects, Messages with unread badge, Time, More).
+
 ## Testing results
+- 2026-12-18 (later): API suite **67/67 passing**. New tests:
+  - time cards (5): overtime split; clock in with location, breaks, switch and clock out; crew clock rules; approvals flags and CSV; cost codes; reminder sent once;
+  - phone/email (4): contacts permissions and subcontractor hiding; phone validation; admin-only delivery settings; real delivery through a local mock relay that checks message text is withheld;
+  - AI (3): off by default, employee 403, OpenAI-compatible and Claude request formats against a local mock, no project data unless authorized and ticked, metadata-only usage log.
+
+  Playwright runs covered the time clock (employee, crew, approvals, phone), the contacts and alert screens, the admin outbox, the assistant with a mock provider, the header tools and the phone bottom bar. No console errors.
 - 2026-12-18: API suite **55/55 passing**. Two new messaging tests cover project-conversation visibility for team members and subcontractors; 404 for private groups and other projects; photo attachments (own uploads only, correct project, readable by the team and the assigned subcontractor, hidden from non-members of a direct conversation); unread counts and notifications; edit and delete of own messages only; reuse of direct conversations; who subcontractors may message; group rename rights and muting; and project topics. Playwright (two users plus iPhone size): a message from the PM appeared live for the superintendent; a photo reply showed inline for the PM and opened full size; a new direct message; the unread badge for the recipient; the project Messages tab; and uploading a 3-page PDF as one document, paging through it in one viewer, then uploading it again as revision 1 of the same document.
 - API integration suite (`npm test` in `apps/api`, against `wrangler dev`): **53/53 passing**. Phase 6 adds 5 tests: equipment visibility, manager-only edits, meter readings that cannot go backwards, double check-out conflicts, check-in rights, inspection tag-out and reservation conflicts; crew scheduling permissions and overlap skipping, own-schedule view, time-off approval rules, manual time entry, overlap and future-date checks, submission locking, return-with-reason, CSV export and clock in/out; daily report versioned saves, photo validation, submitter-cannot-approve and subcontractor visibility; safety redaction, hidden anonymous reporters, anonymous injury reports refused, corrective-action workflow and closing rules; and the new dashboard sections. Phase 5 added 3 tests: server-computed distance, polyline, area and elevation results that ignore forged client values and recompute when points move; point-count and volume validation and measurement permissions; and drawing-overlay visibility, permissions and validation (bad transform, crop, pending or missing revision) with a create, edit and delete round trip. The signed-URL test now tries every alternative final character. Phase 4 added 7 tests: dataset listing and project isolation; unpublished datasets and their files hidden from viewers until published; raw-photo-only datasets awaiting processing and not publishable; other users' uploads cannot be attached; 3D annotations persisting across separate sessions with exact coordinates and camera; private-note isolation; view-only users blocked from annotating and commenting; issues always shared; geometry validation; assignee may resolve but not rewrite; 409 on stale edits; comment notifications; comment delete rights; dashboard widget; and WebSocket room auth, origin and access checks. Phase 3 added 11 tests: pending revisions hidden from view-only users, approval and rejection rules, upload permission, markups persisting across separate sessions/devices with exact geometry, private markup isolation, 409 on stale concurrent edits, author/approver edit rights and official-markup locking, input validation (bounds, style injection, unknown types, invalid assignee), carry-forward on approval, scale calibration, and WebSocket auth, origin and room-access checks. The suite covers auth, lockout, MFA, CSRF, server-side permission enforcement, project visibility, uploads and magic bytes, multipart resume and Range, the document workflow and visibility, signed URLs, restricted employee fields, and scheduled reminders.
 - Web: strict TypeScript typecheck and production build pass.
@@ -113,7 +143,6 @@ At the owner's request the app now centres on running projects and the people ma
 - Drawings (Playwright, two users at once): a rectangle and an issue drawn by one user appeared live for the other; markups were still there after a reload; a comment was posted and synced; overlay and swipe comparisons rendered; uploading a 4-page set detected all four sheet numbers and titles; the exported PDF with markups was checked by rasterizing it; the viewer works at iPhone size.
 
 ## Known issues and limitations
-- **GitHub push is blocked** (403: the Claude GitHub App has no access to the repository). All work is committed on the local branch `claude/amazing-tesla-b0ov9z`. To fix this, install the Claude GitHub App on the repository or reconnect GitHub in claude.ai settings.
 - Official DGC logo not received, so a placeholder mark is used (`apps/web/public/brand/`).
 - Microsoft Entra ID single sign-on is not implemented yet. The configuration variables exist, and the login page shows a note when they are set.
 - Malware scanning needs an external scanner: set `MALWARE_SCAN_WEBHOOK` and `MALWARE_SCAN_SECRET`. Without one, files are marked `not_scanned`.
@@ -129,6 +158,8 @@ At the owner's request the app now centres on running projects and the people ma
 - Weather on daily reports is entered by hand until the weather module (Phase 8).
 - No offline mode yet for clock-in, inspections or daily reports (Phase 9).
 - Report photos must be JPEG or PNG to appear in the PDF; WebP and HEIC photos are shown in the app but skipped in the PDF.
+- Email/text delivery and the AI assistant were tested only against local mock services. Real providers (Resend, Twilio, OpenAI, Anthropic) need company accounts and keys, which were not created.
+- Time card overtime follows simple daily/weekly thresholds; state-specific rules (e.g. California double time, 7th-day rules) are not modelled.
 - Timesheet approval is company-wide (`timesheets.approve`); per-project approvers are not implemented.
 
 ## Deployment requirements (summary)
