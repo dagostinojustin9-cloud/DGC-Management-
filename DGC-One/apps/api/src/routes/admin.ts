@@ -442,6 +442,11 @@ const SETTING_SCHEMAS: Record<string, z.ZodTypeAny> = {
       return false;
     }
   }, 'Unknown time zone'),
+  'timecards.daily_ot_hours': z.number().min(0).max(24),
+  'timecards.weekly_ot_hours': z.number().min(0).max(168),
+  'timecards.geofence_meters': z.number().int().min(50).max(50000),
+  'timecards.require_location': z.boolean(),
+  'timecards.require_cost_code': z.boolean(),
   'branding.primary_color': z.string().regex(/^#[0-9a-fA-F]{6}$/),
   'security.mfa_required_roles': z.array(z.string().max(40)).max(20),
   'security.session_idle_minutes': z.number().int().min(15).max(1440),

@@ -39,6 +39,6 @@ SESSION_ABSOLUTE_HOURS = "168"
 # Comma-separated list of allowed origins for state-changing requests (CSRF check).
 ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:8787"
 
-# Daily background jobs (UTC): expiration reminders.
+# Background jobs (UTC): daily expiration reminders; every 30 minutes, time-card checks.
 [triggers]
-crons = ["17 11 * * *"]
+crons = ["17 11 * * *", "*/30 * * * *"]

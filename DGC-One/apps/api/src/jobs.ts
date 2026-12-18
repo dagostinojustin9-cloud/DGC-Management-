@@ -72,3 +72,48 @@ export async function runScheduledJobs(env: Env): Promise<{ sent: number }> {
   ]);
   return { sent };
 }
+
+/**
+ * Every 30 minutes: people still clocked in after 12 hours get a reminder; after 16 hours their
+ * approvers are told too. Time is never clocked out automatically, because a guess would be wrong pay.
+ */
+export async function runFrequentJobs(env: Env): Promise<{ sent: number }> {
+  const db = env.DB;
+  let sent = 0;
+  const now = Date.now();
+  const rows = await db
+    .prepare(
+      `SELECT t.id, t.user_id, t.clock_in, t.open_reminded_at, u.name, p.name AS project_name FROM time_entries t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id
+        WHERE t.clock_out IS NULL AND t.deleted_at IS NULL AND t.clock_in < ?`,
+    )
+    .bind(new Date(now - 12 * 3600_000).toISOString())
+    .all<{ id: string; user_id: string; clock_in: string; open_reminded_at: string | null; name: string; project_name: string | null }>();
+  for (const r of rows.results) {
+    const hours = Math.floor((now - Date.parse(r.clock_in)) / 3600_000);
+    if (!r.open_reminded_at) {
+      await db.batch([
+        notifyStmt(db, r.user_id, { type: 'timesheet.still_clocked_in', title: `You have been clocked in for ${hours} hours`, body: 'Clock out now, or fix the time on your timesheet if you forgot.', link: '/timesheets' }),
+        db.prepare('UPDATE time_entries SET open_reminded_at = ? WHERE id = ?').bind(nowIso(), r.id),
+      ]);
+      sent++;
+    }
+    if (hours >= 16) {
+      const key = `open16:${r.id}`;
+      const first = await db.prepare('INSERT OR IGNORE INTO reminders_sent (key, created_at) VALUES (?, ?)').bind(key, nowIso()).run();
+      if (first.meta.changes) {
+        const approvers = await db
+          .prepare(
+            `SELECT u.id FROM users u WHERE u.status = 'active' AND u.id != ? AND u.role_id IN (SELECT role_id FROM role_permissions WHERE permission = 'timesheets.approve') LIMIT 50`,
+          )
+          .bind(r.user_id)
+          .all<{ id: string }>();
+        const stmts = approvers.results.map((a) =>
+          notifyStmt(db, a.id, { type: 'timesheet.still_clocked_in', title: `${r.name} has been clocked in for ${hours} hours`, body: r.project_name ? `On ${r.project_name}` : undefined, link: '/timesheets/approvals' }),
+        );
+        if (stmts.length) await db.batch(stmts);
+        sent += stmts.length;
+      }
+    }
+  }
+  return { sent };
+}

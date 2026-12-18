@@ -5,6 +5,12 @@ export const DEFAULT_SETTINGS = {
   'company.phone': '',
   /** IANA time zone used for work dates (timesheets, schedules, daily reports). */
   'company.timezone': 'America/New_York',
+  /** Time cards: overtime thresholds (0 = off), job-site radius for location checks, and requirements. */
+  'timecards.daily_ot_hours': 0,
+  'timecards.weekly_ot_hours': 40,
+  'timecards.geofence_meters': 400,
+  'timecards.require_location': false,
+  'timecards.require_cost_code': false,
   'branding.primary_color': '#7A1F2B',
   'security.mfa_required_roles': [] as string[],
   'security.session_idle_minutes': 720,

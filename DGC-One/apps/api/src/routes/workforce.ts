@@ -1,4 +1,4 @@
-import { TIME_OFF_TYPES } from '@dgc/shared';
+import { TIME_OFF_TYPES, distanceMetres, splitOvertime, type OvertimeRules } from '@dgc/shared';
 import { Hono } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { auditStmt, notifyStmt } from '../lib/audit';
@@ -345,10 +345,13 @@ interface EntryRow {
   clock_in: string;
   clock_out: string | null;
   break_minutes: number;
+  break_started_at: string | null;
+  cost_code: string | null;
   status: string;
 }
 
 const hoursBetween = (a: string, b: string, breakMin: number) => Math.round(((Date.parse(b) - Date.parse(a)) / 3600_000 - breakMin / 60) * 100) / 100;
+const minutesSince = (iso: string, now: string) => Math.max(0, Math.round((Date.parse(now) - Date.parse(iso)) / 60_000));
 
 async function overlapsOwn(env: Env, userId: string, start: string, end: string, exceptId = '') {
   return env.DB.prepare(
@@ -363,6 +366,76 @@ async function checkProject(env: Env, user: AuthUser, projectId: string | null |
   if (projectId) await projectAccess(env.DB, user, projectId);
 }
 
+async function otRules(env: Env): Promise<OvertimeRules> {
+  return { dailyOtHours: Number(await getSetting(env.DB, 'timecards.daily_ot_hours')) || 0, weeklyOtHours: Number(await getSetting(env.DB, 'timecards.weekly_ot_hours')) || 0 };
+}
+
+async function activeCostCodes(env: Env) {
+  const r = await env.DB.prepare('SELECT code, name FROM cost_codes WHERE active = 1 ORDER BY sort_order, code').all<{ code: string; name: string }>();
+  return r.results;
+}
+
+/** Cost code must come from the company list (when there is one); required if the company says so. */
+async function checkCostCode(env: Env, code: string | null | undefined) {
+  if (!code) {
+    if (await getSetting(env.DB, 'timecards.require_cost_code')) throw new HttpError(400, 'Choose a cost code.', 'validation');
+    return null;
+  }
+  const ok = await env.DB.prepare('SELECT code FROM cost_codes WHERE code = ? COLLATE NOCASE AND active = 1').bind(code).first<{ code: string }>();
+  if (!ok) throw new HttpError(400, 'Unknown cost code.', 'validation');
+  return ok.code;
+}
+
+const locationSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000).optional() }).nullable().optional();
+type Loc = z.infer<typeof locationSchema>;
+
+/** Distance from the project (when both are known). The location is only recorded, never used to block work. */
+async function locate(env: Env, projectId: string | null | undefined, loc: Loc) {
+  if (!loc) {
+    if (await getSetting(env.DB, 'timecards.require_location')) throw new HttpError(400, 'Your company requires your location when you clock in or out. Allow location access and try again.', 'location_required');
+    return { lat: null, lng: null, accuracy: null, distance: null };
+  }
+  let distance: number | null = null;
+  if (projectId) {
+    const p = await env.DB.prepare('SELECT latitude, longitude FROM projects WHERE id = ?').bind(projectId).first<{ latitude: number | null; longitude: number | null }>();
+    if (p?.latitude != null && p?.longitude != null) distance = Math.round(distanceMetres({ lat: loc.lat, lng: loc.lng }, { lat: p.latitude, lng: p.longitude }));
+  }
+  return { lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy ?? null, distance };
+}
+
+async function geofence(env: Env) {
+  return Number(await getSetting(env.DB, 'timecards.geofence_meters')) || 400;
+}
+
+/** Statements that close an open entry at `now` (ending any break first). */
+function closeStmt(db: D1Database, open: EntryRow, now: string, breakOverride: number | null, loc: Awaited<ReturnType<typeof locate>>, notes: string | null, by: string | null) {
+  const breakMin = breakOverride ?? open.break_minutes + (open.break_started_at ? minutesSince(open.break_started_at, now) : 0);
+  const hours = hoursBetween(open.clock_in, now, breakMin);
+  if (hours < 0) throw new HttpError(400, 'The break is longer than the time worked.', 'validation');
+  return {
+    hours,
+    stmt: db
+      .prepare(
+        `UPDATE time_entries SET clock_out = ?, break_minutes = ?, break_started_at = NULL, hours = ?, notes = COALESCE(?, notes),
+                clock_out_lat = ?, clock_out_lng = ?, clock_out_accuracy = ?, clock_out_distance_m = ?, entered_by = COALESCE(entered_by, ?), updated_at = ?
+          WHERE id = ? AND clock_out IS NULL`,
+      )
+      .bind(now, breakMin, hours, notes, loc.lat, loc.lng, loc.accuracy, loc.distance, by, now, open.id),
+  };
+}
+
+function openStmt(db: D1Database, id: string, userId: string, projectId: string | null, workDate: string, now: string, costCode: string | null, notes: string | null, loc: Awaited<ReturnType<typeof locate>>, by: string | null) {
+  return db
+    .prepare(
+      `INSERT INTO time_entries (id, user_id, project_id, work_date, clock_in, cost_code, notes, source, clock_in_lat, clock_in_lng, clock_in_accuracy, clock_in_distance_m, entered_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'clock', ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, userId, projectId, workDate, now, costCode, notes, loc.lat, loc.lng, loc.accuracy, loc.distance, by, now, now);
+}
+
+const openEntry = (env: Env, userId: string) =>
+  env.DB.prepare('SELECT * FROM time_entries WHERE user_id = ? AND clock_out IS NULL AND deleted_at IS NULL').bind(userId).first<EntryRow>();
+
 workforceRoutes.get('/timesheets/me', async (c) => {
   const user = c.get('user');
   requirePerm(user, 'timesheets.self');
@@ -372,50 +445,253 @@ workforceRoutes.get('/timesheets/me', async (c) => {
   const db = c.env.DB;
   const [entries, open, sched] = await db.batch([
     db.prepare(
-      `SELECT t.*, p.name AS project_name, a.name AS approved_by_name FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users a ON a.id = t.approved_by
+      `SELECT t.*, p.name AS project_name, a.name AS approved_by_name, eb.name AS entered_by_name FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id
+         LEFT JOIN users a ON a.id = t.approved_by LEFT JOIN users eb ON eb.id = t.entered_by
         WHERE t.user_id = ? AND t.deleted_at IS NULL AND t.work_date BETWEEN ? AND ? ORDER BY t.clock_in`,
     ).bind(user.id, week, addDays(week, 6)),
     db.prepare('SELECT t.*, p.name AS project_name FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id WHERE t.user_id = ? AND t.clock_out IS NULL AND t.deleted_at IS NULL').bind(user.id),
     db.prepare('SELECT a.project_id, p.name AS project_name, a.start_time, a.end_time FROM crew_assignments a JOIN projects p ON p.id = a.project_id WHERE a.user_id = ? AND a.work_date = ? ORDER BY a.start_time').bind(user.id, localDate(tz)),
   ]);
-  return c.json({ week, today: localDate(tz), timeZone: tz, entries: entries.results, open: open.results[0] ?? null, scheduledToday: sched.results });
+  const rules = await otRules(c.env);
+  const rows = entries.results as (EntryRow & { hours: number | null })[];
+  const split = splitOvertime(rows.filter((r) => r.clock_out), rules);
+  let regular = 0;
+  let overtime = 0;
+  for (const v of split.values()) {
+    regular += v.regular;
+    overtime += v.overtime;
+  }
+  return c.json({
+    week,
+    today: localDate(tz),
+    timeZone: tz,
+    entries: rows.map((r) => ({ ...r, ...(split.get(r.id) ?? { regular: null, overtime: null }) })),
+    open: open.results[0] ?? null,
+    scheduledToday: sched.results,
+    totals: { regular: Math.round(regular * 100) / 100, overtime: Math.round(overtime * 100) / 100 },
+    rules,
+    costCodes: await activeCostCodes(c.env),
+    requireLocation: !!(await getSetting(c.env.DB, 'timecards.require_location')),
+    requireCostCode: !!(await getSetting(c.env.DB, 'timecards.require_cost_code')),
+    geofenceMeters: await geofence(c.env),
+    canCrew: has(user, 'timesheets.crew'),
+  });
 });
 
 workforceRoutes.post('/timesheets/clock-in', async (c) => {
   const user = c.get('user');
   requirePerm(user, 'timesheets.self');
   noSubs(user);
-  const input = await body(c, z.object({ projectId: z.string().max(64).nullable().optional(), costCode: optText(40), notes: optText(1000) }));
+  const input = await body(c, z.object({ projectId: z.string().max(64).nullable().optional(), costCode: optText(40), notes: optText(1000), location: locationSchema }));
   await checkProject(c.env, user, input.projectId);
+  const code = await checkCostCode(c.env, input.costCode);
+  const loc = await locate(c.env, input.projectId, input.location);
   const now = nowIso();
   const id = newId('tim');
   try {
-    await c.env.DB.prepare(
-      `INSERT INTO time_entries (id, user_id, project_id, work_date, clock_in, cost_code, notes, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'clock', ?, ?)`,
-    )
-      .bind(id, user.id, input.projectId ?? null, localDate(await tzOf(c.env)), now, input.costCode ?? null, input.notes ?? null, now, now)
-      .run();
+    await openStmt(c.env.DB, id, user.id, input.projectId ?? null, localDate(await tzOf(c.env)), now, code, input.notes ?? null, loc, null).run();
   } catch (e) {
     if (String(e).includes('UNIQUE')) throw new HttpError(409, 'You are already clocked in.', 'conflict');
     throw e;
   }
-  return c.json({ id, clockIn: now }, 201);
+  const radius = await geofence(c.env);
+  return c.json({ id, clockIn: now, distance: loc.distance, outside: loc.distance !== null && loc.distance > radius }, 201);
+});
+
+/** Change job or cost code without clocking out: closes the current entry and opens the next at the same moment. */
+workforceRoutes.post('/timesheets/switch', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'timesheets.self');
+  noSubs(user);
+  const input = await body(c, z.object({ projectId: z.string().max(64).nullable().optional(), costCode: optText(40), notes: optText(1000), location: locationSchema }));
+  const open = await openEntry(c.env, user.id);
+  if (!open) throw new HttpError(409, 'You are not clocked in.', 'conflict');
+  if ((input.projectId ?? null) === open.project_id && (input.costCode ?? null) === (open.cost_code ?? null)) throw new HttpError(400, 'You are already on that job and cost code.', 'validation');
+  await checkProject(c.env, user, input.projectId);
+  const code = await checkCostCode(c.env, input.costCode);
+  const outLoc = await locate(c.env, open.project_id, input.location ?? null).catch(() => ({ lat: null, lng: null, accuracy: null, distance: null }));
+  const inLoc = await locate(c.env, input.projectId, input.location);
+  const now = nowIso();
+  const db = c.env.DB;
+  const closed = closeStmt(db, open, now, null, outLoc, null, null);
+  const id = newId('tim');
+  await db.batch([closed.stmt, openStmt(db, id, user.id, input.projectId ?? null, localDate(await tzOf(c.env)), now, code, input.notes ?? null, inLoc, null)]);
+  return c.json({ closedId: open.id, closedHours: closed.hours, id, clockIn: now, distance: inLoc.distance, outside: inLoc.distance !== null && inLoc.distance > (await geofence(c.env)) }, 201);
+});
+
+workforceRoutes.post('/timesheets/break', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'timesheets.self');
+  noSubs(user);
+  const input = await body(c, z.object({ action: z.enum(['start', 'end']) }));
+  const open = await openEntry(c.env, user.id);
+  if (!open) throw new HttpError(409, 'You are not clocked in.', 'conflict');
+  const now = nowIso();
+  if (input.action === 'start') {
+    if (open.break_started_at) throw new HttpError(409, 'You are already on a break.', 'conflict');
+    await c.env.DB.prepare('UPDATE time_entries SET break_started_at = ?, updated_at = ? WHERE id = ?').bind(now, now, open.id).run();
+    return c.json({ onBreak: true, since: now });
+  }
+  if (!open.break_started_at) throw new HttpError(409, 'You are not on a break.', 'conflict');
+  const total = open.break_minutes + minutesSince(open.break_started_at, now);
+  await c.env.DB.prepare('UPDATE time_entries SET break_minutes = ?, break_started_at = NULL, updated_at = ? WHERE id = ?').bind(total, now, open.id).run();
+  return c.json({ onBreak: false, breakMinutes: total });
 });
 
 workforceRoutes.post('/timesheets/clock-out', async (c) => {
   const user = c.get('user');
   requirePerm(user, 'timesheets.self');
   noSubs(user);
-  const input = await body(c, z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), notes: optText(1000) }));
-  const open = await c.env.DB.prepare('SELECT * FROM time_entries WHERE user_id = ? AND clock_out IS NULL AND deleted_at IS NULL').bind(user.id).first<EntryRow & { notes: string | null }>();
+  const input = await body(c, z.object({ breakMinutes: z.number().int().min(0).max(600).nullable().optional(), notes: optText(1000), location: locationSchema }));
+  const open = await openEntry(c.env, user.id);
   if (!open) throw new HttpError(409, 'You are not clocked in.', 'conflict');
+  const loc = await locate(c.env, open.project_id, input.location);
   const now = nowIso();
-  const hours = hoursBetween(open.clock_in, now, input.breakMinutes);
-  if (hours < 0) throw new HttpError(400, 'The break is longer than the time worked.', 'validation');
-  await c.env.DB.prepare('UPDATE time_entries SET clock_out = ?, break_minutes = ?, hours = ?, notes = COALESCE(?, notes), updated_at = ? WHERE id = ?')
-    .bind(now, input.breakMinutes, hours, input.notes ?? null, now, open.id)
+  const closed = closeStmt(c.env.DB, open, now, input.breakMinutes ?? null, loc, input.notes ?? null, null);
+  await closed.stmt.run();
+  return c.json({ id: open.id, hours: closed.hours, distance: loc.distance, outside: loc.distance !== null && loc.distance > (await geofence(c.env)) });
+});
+
+// ---------------------------------------------------------------- Crew clock (foremen)
+
+workforceRoutes.get('/timesheets/crew', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'timesheets.crew');
+  noSubs(user);
+  const projectId = c.req.query('projectId');
+  if (!projectId) throw new HttpError(400, 'Choose a project.', 'validation');
+  await projectAccess(c.env.DB, user, projectId);
+  const tz = await tzOf(c.env);
+  const today = localDate(tz);
+  const rows = await c.env.DB.prepare(
+    `SELECT u.id, u.name, u.title,
+            (SELECT GROUP_CONCAT(a.start_time || '–' || a.end_time, ', ') FROM crew_assignments a WHERE a.user_id = u.id AND a.project_id = ? AND a.work_date = ?) AS scheduled,
+            t.id AS entry_id, t.project_id AS open_project_id, op.name AS open_project_name, t.clock_in, t.cost_code, t.break_started_at,
+            (SELECT ROUND(COALESCE(SUM(x.hours), 0), 2) FROM time_entries x WHERE x.user_id = u.id AND x.work_date = ? AND x.deleted_at IS NULL AND x.clock_out IS NOT NULL) AS hours_today
+       FROM users u JOIN roles r ON r.id = u.role_id
+       LEFT JOIN time_entries t ON t.user_id = u.id AND t.clock_out IS NULL AND t.deleted_at IS NULL
+       LEFT JOIN projects op ON op.id = t.project_id
+      WHERE u.status = 'active' AND r.key != 'subcontractor'
+        AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = u.role_id AND rp.permission = 'timesheets.self')
+        AND (u.id IN (SELECT user_id FROM project_members WHERE project_id = ?)
+             OR u.id IN (SELECT user_id FROM crew_assignments WHERE project_id = ? AND work_date = ?))
+      ORDER BY (scheduled IS NULL), u.name`,
+  )
+    .bind(projectId, today, today, projectId, projectId, today)
+    .all();
+  return c.json({ today, items: rows.results, costCodes: await activeCostCodes(c.env) });
+});
+
+workforceRoutes.post('/timesheets/crew/clock-in', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'timesheets.crew');
+  noSubs(user);
+  const input = await body(c, z.object({ projectId: z.string().min(1).max(64), costCode: optText(40), userIds: z.array(z.string().max(64)).min(1).max(100), location: locationSchema }));
+  await projectAccess(c.env.DB, user, input.projectId);
+  const code = await checkCostCode(c.env, input.costCode);
+  const loc = await locate(c.env, input.projectId, input.location);
+  const tz = await tzOf(c.env);
+  const now = nowIso();
+  const db = c.env.DB;
+  const project = await db.prepare('SELECT name FROM projects WHERE id = ?').bind(input.projectId).first<{ name: string }>();
+  const done: string[] = [];
+  const skipped: { userId: string; name: string; reason: string }[] = [];
+  for (const uid of [...new Set(input.userIds)]) {
+    const emp = await db
+      .prepare("SELECT u.id, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND u.status = 'active' AND r.key != 'subcontractor' AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = u.role_id AND rp.permission = 'timesheets.self')")
+      .bind(uid)
+      .first<{ id: string; name: string }>();
+    if (!emp) {
+      skipped.push({ userId: uid, name: uid, reason: 'Not an employee who keeps time' });
+      continue;
+    }
+    if (await openEntry(c.env, uid)) {
+      skipped.push({ userId: uid, name: emp.name, reason: 'Already clocked in' });
+      continue;
+    }
+    try {
+      await db.batch([
+        openStmt(db, newId('tim'), uid, input.projectId, localDate(tz), now, code, null, loc, user.id),
+        ...(uid !== user.id ? [notifyStmt(db, uid, { type: 'timesheet.crew', title: `${user.name} clocked you in at ${project?.name ?? 'a project'}`, body: 'Open Timesheets if this is not right.', link: '/timesheets' })] : []),
+      ]);
+      done.push(uid);
+    } catch (e) {
+      if (String(e).includes('UNIQUE')) skipped.push({ userId: uid, name: emp.name, reason: 'Already clocked in' });
+      else throw e;
+    }
+  }
+  if (done.length) await auditStmt(db, { actorId: user.id, action: 'timesheet.crew_clock_in', entityType: 'project', entityId: input.projectId, projectId: input.projectId, summary: `${user.name} clocked in ${done.length} people`, details: { userIds: done }, ip: clientIp(c.req.raw) }).run();
+  return c.json({ clockedIn: done, skipped });
+});
+
+workforceRoutes.post('/timesheets/crew/clock-out', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'timesheets.crew');
+  noSubs(user);
+  const input = await body(c, z.object({ userIds: z.array(z.string().max(64)).min(1).max(100), breakMinutes: z.number().int().min(0).max(600).nullable().optional(), location: locationSchema }));
+  const db = c.env.DB;
+  const now = nowIso();
+  const done: { userId: string; hours: number }[] = [];
+  const skipped: { userId: string; reason: string }[] = [];
+  for (const uid of [...new Set(input.userIds)]) {
+    const open = await openEntry(c.env, uid);
+    if (!open) {
+      skipped.push({ userId: uid, reason: 'Not clocked in' });
+      continue;
+    }
+    // The supervisor must be able to see the project this person is clocked in on.
+    if (open.project_id && !(await projectAccess(db, user, open.project_id).catch(() => null))) {
+      skipped.push({ userId: uid, reason: 'Clocked in on a project you cannot see' });
+      continue;
+    }
+    const loc = await locate(c.env, open.project_id, input.location);
+    try {
+      const closed = closeStmt(db, open, now, input.breakMinutes ?? null, loc, null, user.id);
+      await db.batch([closed.stmt, ...(uid !== user.id ? [notifyStmt(db, uid, { type: 'timesheet.crew', title: `${user.name} clocked you out (${closed.hours.toFixed(2)} h)`, body: 'Open Timesheets if this is not right.', link: '/timesheets' })] : [])]);
+      done.push({ userId: uid, hours: closed.hours });
+    } catch (e) {
+      if (e instanceof HttpError) skipped.push({ userId: uid, reason: e.message });
+      else throw e;
+    }
+  }
+  if (done.length) await auditStmt(db, { actorId: user.id, action: 'timesheet.crew_clock_out', entityType: 'time_entry', summary: `${user.name} clocked out ${done.length} people`, details: { done }, ip: clientIp(c.req.raw) }).run();
+  return c.json({ clockedOut: done, skipped });
+});
+
+// ---------------------------------------------------------------- Cost codes (company list)
+
+workforceRoutes.get('/cost-codes', async (c) => {
+  const user = c.get('user');
+  noSubs(user);
+  const all = c.req.query('all') === '1' && has(user, 'admin.settings');
+  const rows = await c.env.DB.prepare(`SELECT id, code, name, active, sort_order FROM cost_codes ${all ? '' : 'WHERE active = 1'} ORDER BY sort_order, code`).all();
+  return c.json({ items: rows.results });
+});
+
+workforceRoutes.post('/cost-codes', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'admin.settings');
+  const input = await body(c, z.object({ code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(120) }));
+  const n = await c.env.DB.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM cost_codes').first<{ n: number }>();
+  const id = newId('cc');
+  try {
+    await c.env.DB.prepare('INSERT INTO cost_codes (id, code, name, sort_order, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, input.code, input.name, n?.n ?? 1, nowIso()).run();
+  } catch (e) {
+    if (String(e).includes('UNIQUE')) throw new HttpError(409, 'That cost code already exists.', 'conflict');
+    throw e;
+  }
+  return c.json({ id }, 201);
+});
+
+workforceRoutes.patch('/cost-codes/:id', async (c) => {
+  const user = c.get('user');
+  requirePerm(user, 'admin.settings');
+  const input = await body(c, z.object({ name: z.string().trim().min(1).max(120).optional(), active: z.boolean().optional() }));
+  const r = await c.env.DB.prepare('UPDATE cost_codes SET name = COALESCE(?, name), active = COALESCE(?, active) WHERE id = ?')
+    .bind(input.name ?? null, input.active === undefined ? null : input.active ? 1 : 0, c.req.param('id'))
     .run();
-  return c.json({ id: open.id, hours });
+  if (!r.meta.changes) throw new HttpError(404, 'Cost code not found.', 'not_found');
+  return c.json({ ok: true });
 });
 
 const manualSchema = z.object({
@@ -448,6 +724,7 @@ workforceRoutes.post('/timesheets/entries', async (c) => {
   noSubs(user);
   const input = await body(c, manualSchema);
   await checkProject(c.env, user, input.projectId);
+  input.costCode = await checkCostCode(c.env, input.costCode);
   const { s, e, hours } = await manualTimes(c.env, input);
   if (await overlapsOwn(c.env, user.id, s, e)) throw new HttpError(409, 'That overlaps time you already entered.', 'conflict');
   const id = newId('tim');
@@ -475,6 +752,7 @@ workforceRoutes.patch('/timesheets/entries/:id', async (c) => {
   if (!t.clock_out) throw new HttpError(409, 'Clock out before editing this entry.', 'conflict');
   const input = await body(c, manualSchema);
   await checkProject(c.env, user, input.projectId);
+  input.costCode = await checkCostCode(c.env, input.costCode);
   const { s, e, hours } = await manualTimes(c.env, input);
   if (await overlapsOwn(c.env, user.id, s, e, t.id)) throw new HttpError(409, 'That overlaps time you already entered.', 'conflict');
   await c.env.DB.prepare(
@@ -520,21 +798,38 @@ workforceRoutes.get('/timesheets/approvals', async (c) => {
   const tz = await tzOf(c.env);
   const week = weekStart(dateStr.safeParse(c.req.query('week')).data ?? addDays(localDate(tz), -7));
   const status = c.req.query('status') ?? 'submitted';
-  const where = ['t.deleted_at IS NULL', 't.work_date BETWEEN ? AND ?', 't.clock_out IS NOT NULL'];
-  const binds: unknown[] = [week, addDays(week, 6)];
-  if (['draft', 'submitted', 'approved', 'rejected'].includes(status)) {
-    where.push('t.status = ?');
-    binds.push(status);
-  }
   const rows = await c.env.DB.prepare(
-    `SELECT t.id, t.user_id, u.name AS user_name, u.employee_number, t.project_id, p.name AS project_name, t.work_date, t.clock_in, t.clock_out,
-            t.break_minutes, t.hours, t.cost_code, t.notes, t.source, t.status, t.reject_reason, t.submitted_at, a.name AS approved_by_name
-       FROM time_entries t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users a ON a.id = t.approved_by
-      WHERE ${where.join(' AND ')} ORDER BY u.name, t.clock_in LIMIT 5000`,
+    `SELECT t.id, t.user_id, u.name AS user_name, u.employee_number, u.phone, u.mobile, t.project_id, p.name AS project_name, t.work_date, t.clock_in, t.clock_out,
+            t.break_minutes, t.hours, t.cost_code, t.notes, t.source, t.status, t.reject_reason, t.submitted_at, a.name AS approved_by_name,
+            t.clock_in_distance_m, t.clock_out_distance_m, t.clock_in_lat, t.clock_out_lat, eb.name AS entered_by_name
+       FROM time_entries t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id
+       LEFT JOIN users a ON a.id = t.approved_by LEFT JOIN users eb ON eb.id = t.entered_by
+      WHERE t.deleted_at IS NULL AND t.work_date BETWEEN ? AND ? AND t.clock_out IS NOT NULL ORDER BY u.name, t.clock_in LIMIT 5000`,
   )
-    .bind(...binds)
-    .all();
-  return c.json({ week, items: rows.results, selfId: user.id });
+    .bind(week, addDays(week, 6))
+    .all<EntryRow & { hours: number | null; user_name: string; clock_in_distance_m: number | null; clock_out_distance_m: number | null; source: string; entered_by_name: string | null }>();
+  // Overtime is worked out over each person's whole week, whatever the status filter shows.
+  const rules = await otRules(c.env);
+  const radius = await geofence(c.env);
+  const byUser = new Map<string, typeof rows.results>();
+  for (const r of rows.results) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  const split = new Map<string, { regular: number; overtime: number }>();
+  for (const list of byUser.values()) for (const [k, v] of splitOvertime(list, rules)) split.set(k, v);
+  const filtered = ['draft', 'submitted', 'approved', 'rejected'].includes(status) ? rows.results.filter((r) => r.status === status) : rows.results;
+  const items = filtered.map((r) => {
+    const flags: string[] = [];
+    if (r.source === 'manual') flags.push('manual');
+    if (r.entered_by_name) flags.push('crew');
+    if ((r.clock_in_distance_m ?? 0) > radius || (r.clock_out_distance_m ?? 0) > radius) flags.push('outside');
+    if ((r.hours ?? 0) > 12) flags.push('long');
+    return { ...r, ...(split.get(r.id) ?? { regular: 0, overtime: 0 }), flags };
+  });
+  const people = [...byUser.entries()].map(([uid, list]) => {
+    const totals = list.reduce((acc, r) => ({ hours: acc.hours + (r.hours ?? 0), regular: acc.regular + (split.get(r.id)?.regular ?? 0), overtime: acc.overtime + (split.get(r.id)?.overtime ?? 0) }), { hours: 0, regular: 0, overtime: 0 });
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return { userId: uid, name: list[0].user_name, hours: round(totals.hours), regular: round(totals.regular), overtime: round(totals.overtime), statuses: [...new Set(list.map((r) => r.status))] };
+  });
+  return c.json({ week, items, people, rules, geofenceMeters: radius, selfId: user.id });
 });
 
 workforceRoutes.post('/timesheets/decide', async (c) => {
@@ -588,23 +883,54 @@ workforceRoutes.get('/timesheets/export', async (c) => {
   noSubs(user);
   const tz = await tzOf(c.env);
   const week = weekStart(dateStr.safeParse(c.req.query('week')).data ?? addDays(localDate(tz), -7));
-  const status = c.req.query('status') === 'all' ? null : 'approved';
+  const onlyApproved = c.req.query('status') !== 'all';
+  const summary = c.req.query('format') === 'summary';
   const rows = await c.env.DB.prepare(
-    `SELECT u.name, u.employee_number, t.work_date, p.number AS project_number, p.name AS project_name, t.cost_code, t.clock_in, t.clock_out, t.break_minutes, t.hours, t.status, a.name AS approver
-       FROM time_entries t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users a ON a.id = t.approved_by
-      WHERE t.deleted_at IS NULL AND t.clock_out IS NOT NULL AND t.work_date BETWEEN ? AND ? ${status ? 'AND t.status = ?' : ''}
+    `SELECT t.id, t.user_id, u.name, u.employee_number, t.work_date, p.number AS project_number, p.name AS project_name, t.cost_code, t.clock_in, t.clock_out,
+            t.break_minutes, t.hours, t.status, t.source, a.name AS approver, eb.name AS entered_by, t.clock_in_distance_m, t.clock_out_distance_m
+       FROM time_entries t JOIN users u ON u.id = t.user_id LEFT JOIN projects p ON p.id = t.project_id
+       LEFT JOIN users a ON a.id = t.approved_by LEFT JOIN users eb ON eb.id = t.entered_by
+      WHERE t.deleted_at IS NULL AND t.clock_out IS NOT NULL AND t.work_date BETWEEN ? AND ?
       ORDER BY u.name, t.clock_in`,
   )
-    .bind(week, addDays(week, 6), ...(status ? [status] : []))
-    .all<Record<string, unknown>>();
+    .bind(week, addDays(week, 6))
+    .all<Record<string, unknown> & { id: string; user_id: string; work_date: string; clock_in: string; hours: number | null; status: string }>();
+  // Overtime uses every entry in the week; the export then keeps approved entries only (unless status=all).
+  const rules = await otRules(c.env);
+  const radius = await geofence(c.env);
+  const byUser = new Map<string, typeof rows.results>();
+  for (const r of rows.results) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  const split = new Map<string, { regular: number; overtime: number }>();
+  for (const list of byUser.values()) for (const [k, v] of splitOvertime(list, rules)) split.set(k, v);
+  const list = rows.results.filter((r) => !onlyApproved || r.status === 'approved');
   const time = (iso: unknown) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso as string)) : '');
-  const header = ['Employee', 'Employee #', 'Date', 'Project #', 'Project', 'Cost code', 'In', 'Out', 'Break (min)', 'Hours', 'Status', 'Approved by'];
-  const lines = [header.join(',')];
-  for (const r of rows.results) {
-    lines.push([r.name, r.employee_number, r.work_date, r.project_number, r.project_name, r.cost_code, time(r.clock_in), time(r.clock_out), r.break_minutes, r.hours, r.status, r.approver].map(csvCell).join(','));
+  const lines: string[] = [];
+  if (summary) {
+    lines.push(['Employee', 'Employee #', 'Project #', 'Project', 'Cost code', 'Regular hours', 'Overtime hours', 'Total hours'].join(','));
+    const agg = new Map<string, { r: Record<string, unknown>; reg: number; ot: number }>();
+    for (const r of list) {
+      const k = `${r.user_id}|${r.project_number ?? ''}|${r.cost_code ?? ''}`;
+      const cur = agg.get(k) ?? { r, reg: 0, ot: 0 };
+      cur.reg += split.get(r.id)?.regular ?? 0;
+      cur.ot += split.get(r.id)?.overtime ?? 0;
+      agg.set(k, cur);
+    }
+    const f = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+    for (const { r, reg, ot } of agg.values()) lines.push([r.name, r.employee_number, r.project_number, r.project_name, r.cost_code, f(reg), f(ot), f(reg + ot)].map(csvCell).join(','));
+  } else {
+    lines.push(['Employee', 'Employee #', 'Date', 'Project #', 'Project', 'Cost code', 'In', 'Out', 'Break (min)', 'Hours', 'Regular', 'Overtime', 'Status', 'Entry', 'Location', 'Approved by'].join(','));
+    for (const r of list) {
+      const outside = ((r.clock_in_distance_m as number | null) ?? 0) > radius || ((r.clock_out_distance_m as number | null) ?? 0) > radius;
+      const entry = r.source === 'manual' ? 'Manual' : r.entered_by ? `Crew (${r.entered_by})` : 'Clock';
+      lines.push(
+        [r.name, r.employee_number, r.work_date, r.project_number, r.project_name, r.cost_code, time(r.clock_in), time(r.clock_out), r.break_minutes, r.hours, split.get(r.id)?.regular ?? '', split.get(r.id)?.overtime ?? '', r.status, entry, outside ? 'Outside job site' : '', r.approver]
+          .map(csvCell)
+          .join(','),
+      );
+    }
   }
-  await auditStmt(c.env.DB, { actorId: user.id, action: 'timesheet.export', entityType: 'time_entry', summary: `${user.name} exported timesheets for the week of ${week}`, ip: clientIp(c.req.raw) }).run();
+  await auditStmt(c.env.DB, { actorId: user.id, action: 'timesheet.export', entityType: 'time_entry', summary: `${user.name} exported timesheets for the week of ${week}${summary ? ' (summary)' : ''}`, ip: clientIp(c.req.raw) }).run();
   return new Response(lines.join('\r\n') + '\r\n', {
-    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="timesheets-${week}.csv"`, 'Cache-Control': 'no-store' },
+    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="timesheets-${summary ? 'summary-' : ''}${week}.csv"`, 'Cache-Control': 'no-store' },
   });
 });

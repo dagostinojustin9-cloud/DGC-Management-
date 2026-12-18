@@ -8,7 +8,7 @@ import { dashboardRoutes } from './routes/dashboard';
 import { notificationRoutes } from './routes/notifications';
 import { registerModuleRoutes } from './routes/modules';
 import { signedFileRoutes } from './routes/files';
-import { runScheduledJobs } from './jobs';
+import { runFrequentJobs, runScheduledJobs } from './jobs';
 
 export { CollabRoom } from './collab';
 
@@ -48,7 +48,7 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   // Daily reminders (certification/document expirations, etc.). See wrangler.toml [triggers].
-  scheduled: async (_event, env, ctx) => {
-    ctx.waitUntil(runScheduledJobs(env));
+  scheduled: async (event, env, ctx) => {
+    ctx.waitUntil(event.cron === '*/30 * * * *' ? runFrequentJobs(env) : runScheduledJobs(env));
   },
 } satisfies ExportedHandler<Env>;

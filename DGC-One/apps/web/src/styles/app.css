@@ -565,3 +565,36 @@ textarea.input.composer-input { flex: 1; resize: none; min-height: 38px; max-hei
   .msg-col { max-width: 88%; }
   .msg-actions { opacity: 1; }
 }
+
+/* ------------------------------------------------------------------ Time clock */
+.timeclock { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; align-items: center; }
+.timeclock-status { display: flex; gap: 14px; align-items: flex-start; }
+.timeclock-dot { width: 14px; height: 14px; border-radius: 50%; margin-top: 6px; background: var(--text-3); flex: none; }
+.timeclock.working .timeclock-dot { background: #2e8b57; box-shadow: 0 0 0 4px rgba(46, 139, 87, 0.18); }
+.timeclock.on-break .timeclock-dot { background: #d08a14; box-shadow: 0 0 0 4px rgba(208, 138, 20, 0.18); }
+.timeclock-label { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
+.timeclock-timer { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.timeclock-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.timeclock-actions select.input { width: 240px; height: 40px; }
+.timeclock-loc { grid-column: 1 / -1; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger-solid:hover { background: var(--danger); filter: brightness(0.92); }
+.timeclock-summary { display: flex; gap: 32px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius); }
+.timeclock-summary strong { font-size: 20px; }
+.day-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.day-card.today { border-color: var(--brand); }
+.day-card.empty .day-head { color: var(--text-3); }
+.day-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.day-entry { display: grid; grid-template-columns: 150px minmax(0, 1fr) 90px 120px 130px; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); }
+.day-entry-actions { text-align: right; white-space: nowrap; }
+@media (max-width: 900px) {
+  .timeclock { grid-template-columns: 1fr; }
+  .timeclock-actions { justify-content: stretch; }
+  .timeclock-actions > * { flex: 1 1 100%; }
+  .timeclock-actions select.input { width: 100%; }
+  .timeclock-actions .btn-lg { height: 52px; font-size: 17px; justify-content: center; }
+  .day-entry { grid-template-columns: 1fr auto; }
+  .day-entry-job { grid-column: 1 / -1; grid-row: 2; }
+  .day-entry-status, .day-entry-actions { grid-column: auto; }
+}
+.cost-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 12px; }
