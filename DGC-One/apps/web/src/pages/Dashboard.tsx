@@ -41,6 +41,10 @@ interface Dashboard {
   droneDatasets?: { id: string; name: string; captured_on: string | null; thumb_file_id: string | null; project_id: string; project_name: string }[];
   drawingRevisions?: { id: string; revision: string; decided_at: string; sheet_id: string; number: string; title: string; project_id: string; project_name: string }[];
   drawingIssues?: { id: string; text: string | null; due_date: string | null; assignee_id: string | null; assignee_name: string | null; sheet_id: string; number: string; project_id: string; project_name: string; comment_count: number }[];
+  crew?: { scheduled: number; onClock: number; offToday: number; projects: { project_id: string; project_name: string; scheduled: number; on_clock: number }[] } | null;
+  equipment?: { counts: Record<string, number>; attention: { id: string; asset_tag: string; name: string; status: string }[] } | null;
+  safety?: { openIncidents: number; overdueActions: number; daysSinceRecordable: number | null; recent: { id: string; number: number; severity: string; description: string; project_name: string }[] } | null;
+  dailyReports?: { id: string; project_id: string; project_name: string; report_date: string; status: string; workers: number; submitted_by_name: string | null }[];
   [k: string]: unknown;
 }
 
@@ -211,6 +215,89 @@ export function DashboardPage() {
                   <div className="small muted truncate">{x.project_name}</div>
                 </div>
                 <span className="small muted">{fmtDate(x.captured_on)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    ),
+    crew_today: (
+      <Panel key="crew_today" title="Employees working today" actions={<Link className="btn btn-sm btn-ghost" to="/schedule">Schedule</Link>} flush>
+        {!d.crew ? <Empty title="Not available" /> : (
+          <>
+            <div className="row" style={{ gap: 24, padding: '10px 14px' }}>
+              <div><div className="kpi-value" style={{ fontSize: 22, fontWeight: 700 }}>{d.crew.scheduled}</div><div className="small muted">scheduled</div></div>
+              <div><div style={{ fontSize: 22, fontWeight: 700 }}>{d.crew.onClock}</div><div className="small muted">on the clock now</div></div>
+              <div><div style={{ fontSize: 22, fontWeight: 700 }}>{d.crew.offToday}</div><div className="small muted">on time off</div></div>
+            </div>
+            {!d.crew.projects.length ? <Empty title="No one scheduled today" /> : (
+              <ul className="list">
+                {d.crew.projects.map((p) => (
+                  <li key={p.project_id} className="link" onClick={() => nav(`/schedule?projectId=${p.project_id}`)}>
+                    <div style={{ flex: 1 }} className="truncate">{p.project_name}</div>
+                    <span className="small muted">{p.on_clock}/{p.scheduled} on clock</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </Panel>
+    ),
+    equipment: (
+      <Panel key="equipment" title="Equipment status" actions={<Link className="btn btn-sm btn-ghost" to="/equipment">All equipment</Link>} flush>
+        {!d.equipment ? <Empty title="Not available" /> : (
+          <>
+            <div className="row" style={{ gap: 18, padding: '10px 14px', flexWrap: 'wrap' }}>
+              {(['available', 'in_use', 'maintenance', 'out_of_service'] as const).map((k) => (
+                <div key={k}><div style={{ fontSize: 20, fontWeight: 700, color: k === 'out_of_service' && d.equipment!.counts[k] ? 'var(--danger)' : undefined }}>{d.equipment!.counts[k] ?? 0}</div><div className="small muted">{({ available: 'available', in_use: 'in use', maintenance: 'in maintenance', out_of_service: 'out of service' })[k]}</div></div>
+              ))}
+            </div>
+            {!d.equipment.attention.length ? <Empty title="Nothing needs attention" /> : (
+              <ul className="list">
+                {d.equipment.attention.map((e) => (
+                  <li key={e.id} className="link" onClick={() => nav(`/equipment/${e.id}`)}>
+                    <div style={{ flex: 1, minWidth: 0 }} className="truncate"><b>{e.asset_tag}</b> {e.name}</div>
+                    {e.status === 'out_of_service' ? <Badge tone="danger">Out of service</Badge> : <Badge tone="warn">Service due</Badge>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </Panel>
+    ),
+    safety: (
+      <Panel key="safety" title="Safety alerts" actions={<Link className="btn btn-sm btn-ghost" to="/safety">Safety</Link>} flush>
+        {!d.safety ? <Empty title="Not available" /> : (
+          <>
+            <div className="row" style={{ gap: 24, padding: '10px 14px' }}>
+              <div><div style={{ fontSize: 22, fontWeight: 700 }}>{d.safety.daysSinceRecordable ?? '—'}</div><div className="small muted">{d.safety.daysSinceRecordable == null ? 'no recordables on file' : 'days since last recordable'}</div></div>
+              <div><div style={{ fontSize: 22, fontWeight: 700 }}>{d.safety.openIncidents}</div><div className="small muted">open reports</div></div>
+              <div><div style={{ fontSize: 22, fontWeight: 700, color: d.safety.overdueActions ? 'var(--danger)' : undefined }}>{d.safety.overdueActions}</div><div className="small muted">overdue actions</div></div>
+            </div>
+            {!d.safety.recent.length ? <Empty title="No recent reports" /> : (
+              <ul className="list">
+                {d.safety.recent.map((i) => (
+                  <li key={i.id} className="link" onClick={() => nav(`/safety/incidents/${i.id}`)}>
+                    <div style={{ flex: 1, minWidth: 0 }}><div className="truncate">#{i.number} {i.description}</div><div className="small muted truncate">{i.project_name}</div></div>
+                    <Badge tone={i.severity === 'critical' ? 'danger' : i.severity === 'high' ? 'warn' : undefined}>{i.severity}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </Panel>
+    ),
+    daily_reports: (
+      <Panel key="daily_reports" title="Recent daily reports" actions={<Link className="btn btn-sm btn-ghost" to="/daily-reports">All</Link>} flush>
+        {!d.dailyReports?.length ? <Empty title="No submitted reports yet" /> : (
+          <ul className="list">
+            {d.dailyReports.map((r) => (
+              <li key={r.id} className="link" onClick={() => nav(`/projects/${r.project_id}/daily-reports/${r.id}`)}>
+                <div style={{ flex: 1, minWidth: 0 }}><div className="truncate">{r.project_name}</div><div className="small muted">{fmtDate(r.report_date)} · {r.workers} workers{r.submitted_by_name ? ` · ${r.submitted_by_name}` : ''}</div></div>
+                <Badge tone={r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'danger' : 'info'}>{r.status === 'rejected' ? 'returned' : r.status}</Badge>
               </li>
             ))}
           </ul>

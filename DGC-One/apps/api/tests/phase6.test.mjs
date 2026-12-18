@@ -88,7 +88,7 @@ test('daily reports: create, versioned save, submit, approval separation, subcon
   assert.ok(list.data.items.every((r) => r.status === 'approved'));
   const date = '2026-01-05';
   const c = await foreman.post('/api/daily-reports/projects/prj_demo_medical', { reportDate: date });
-  assert.ok([201, 409].includes(c.status));
+  assert.ok([200, 201].includes(c.status));
   const id = c.data.id;
   const r = await foreman.get(`/api/daily-reports/${id}`);
   const save = { version: r.data.report.version, workSummary: 'Test work', labor: [{ userId: 'usr_demo_emp', name: 'Drew', workers: 1, hours: 8 }], equipment: [], photos: [] };

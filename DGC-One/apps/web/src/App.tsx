@@ -14,6 +14,11 @@ const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage'));
 const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage'));
 const PendingRevisionsPage = lazy(() => import('./pages/drawings/DrawingsTab').then((m) => ({ default: m.PendingRevisionsPage })));
 const SearchPage = lazy(() => import('./pages/Search'));
+const EquipmentPage = lazy(() => import('./pages/equipment/EquipmentPage'));
+const SchedulePage = lazy(() => import('./pages/workforce/SchedulePage'));
+const TimesheetsPage = lazy(() => import('./pages/workforce/TimesheetsPage'));
+const SafetyPage = lazy(() => import('./pages/safety/SafetyPage'));
+const DailyReportsPage = lazy(() => import('./pages/dailyReports/DailyReportsPage'));
 
 function NotFound() {
   return (
@@ -50,6 +55,11 @@ export function App() {
           <Route path="documents/*" element={<DocumentsPage />} />
           <Route path="drawings/pending" element={<PendingRevisionsPage />} />
           <Route path="employees/*" element={<EmployeesPage />} />
+          <Route path="equipment/*" element={<EquipmentPage />} />
+          <Route path="schedule/*" element={<SchedulePage />} />
+          <Route path="timesheets/*" element={<TimesheetsPage />} />
+          <Route path="safety/*" element={<SafetyPage />} />
+          <Route path="daily-reports" element={<DailyReportsPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="*" element={<NotFound />} />

@@ -75,6 +75,36 @@ async function approvers(env: Env, projectId: string, exclude: string) {
 
 // ---------------------------------------------------------------- List
 
+/** Reports across visible projects, newest first (used by the cross-project page and dashboard link). */
+dailyReportRoutes.get('/', async (c) => {
+  const user = c.get('user');
+  const vis = visibleProjectsClause(user);
+  const status = c.req.query('status') ?? '';
+  const where = ['r.deleted_at IS NULL', "r.status != 'draft'", vis.sql];
+  const binds: unknown[] = [...vis.binds];
+  if (['submitted', 'approved', 'rejected'].includes(status)) {
+    where.push('r.status = ?');
+    binds.push(status);
+  }
+  if (user.isSubcontractor) where.push("r.status = 'approved'");
+  const rows = await c.env.DB.prepare(
+    `SELECT r.id, r.project_id, p.name AS project_name, r.report_date, r.status, r.submitted_by, su.name AS submitted_by_name, r.submitted_at
+       FROM daily_reports r JOIN projects p ON p.id = r.project_id LEFT JOIN users su ON su.id = r.submitted_by
+      WHERE ${where.join(' AND ')} ORDER BY r.report_date DESC LIMIT 300`,
+  )
+    .bind(...binds)
+    .all<{ project_id: string; status: string; submitted_by: string | null }>();
+  const access = new Map<string, ProjectAccess | null>();
+  const out = [];
+  for (const r of rows.results) {
+    if (!access.has(r.project_id)) access.set(r.project_id, await projectAccess(c.env.DB, user, r.project_id).catch(() => null));
+    const a = access.get(r.project_id);
+    if (!a || !a.permissions.has('daily_reports.view')) continue;
+    out.push({ ...r, canApprove: r.status === 'submitted' && a.permissions.has('daily_reports.approve') && r.submitted_by !== user.id });
+  }
+  return c.json({ items: out });
+});
+
 dailyReportRoutes.get('/projects/:projectId', async (c) => {
   const user = c.get('user');
   const access = await projectAccess(c.env.DB, user, c.req.param('projectId'));
@@ -157,7 +187,7 @@ dailyReportRoutes.post('/projects/:projectId', async (c) => {
   const today = localDate(await getSetting(c.env.DB, 'company.timezone'));
   if (input.reportDate > today) throw new HttpError(400, 'Reports cannot be created for future dates.', 'validation');
   const existing = await c.env.DB.prepare('SELECT id FROM daily_reports WHERE project_id = ? AND report_date = ? AND deleted_at IS NULL').bind(access.projectId, input.reportDate).first<{ id: string }>();
-  if (existing) return c.json({ id: existing.id, existing: true }, 409);
+  if (existing) return c.json({ id: existing.id, existing: true });
   const id = newId('dly');
   const now = nowIso();
   try {
@@ -168,7 +198,7 @@ dailyReportRoutes.post('/projects/:projectId', async (c) => {
   } catch (e) {
     if (String(e).includes('UNIQUE')) {
       const again = await c.env.DB.prepare('SELECT id FROM daily_reports WHERE project_id = ? AND report_date = ? AND deleted_at IS NULL').bind(access.projectId, input.reportDate).first<{ id: string }>();
-      return c.json({ id: again?.id, existing: true }, 409);
+      return c.json({ id: again?.id, existing: true });
     }
     throw e;
   }

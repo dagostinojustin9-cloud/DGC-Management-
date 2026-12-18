@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
+  CalendarDays,
+  ClipboardList,
+  Clock,
+  HardHat,
+  Truck,
   LayoutDashboard,
   FileText,
   Users,
@@ -38,6 +43,11 @@ export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view', section: 'Overview' },
   { to: '/projects', label: 'Projects', icon: Building2, section: 'Overview' },
   { to: '/documents', label: 'Documents', icon: FileText, perm: 'documents.view', section: 'Overview' },
+  { to: '/daily-reports', label: 'Daily Reports', icon: ClipboardList, perm: 'daily_reports.view', section: 'Field' },
+  { to: '/schedule', label: 'Crew Schedule', icon: CalendarDays, anyPerm: ['schedule.view', 'timesheets.self'], section: 'Field' },
+  { to: '/timesheets', label: 'Timesheets', icon: Clock, anyPerm: ['timesheets.self', 'timesheets.approve'], section: 'Field' },
+  { to: '/equipment', label: 'Equipment', icon: Truck, perm: 'equipment.view', section: 'Field' },
+  { to: '/safety', label: 'Safety', icon: HardHat, anyPerm: ['safety.view', 'safety.submit'], section: 'Field' },
   { to: '/employees', label: 'Employees', icon: Users, perm: 'employees.view', section: 'Company' },
   {
     to: '/admin',
